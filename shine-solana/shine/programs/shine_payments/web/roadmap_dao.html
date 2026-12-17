@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Что ещё нужно до DAO — Shine Payments Mainnet</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1218;
+      --panel: #171b24;
+      --text: #e8edf6;
+      --muted: #97a3b8;
+      --line: #2a3242;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 20px; max-width: 1800px; line-height: 1.45; background: var(--bg); color: var(--text); }
+    .topbar { margin-bottom: 12px; }
+    .back { color: var(--muted); text-decoration: none; font-size: 18px; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 14px; background: var(--panel); }
+  </style>
+</head>
+<body>
+  <div class="topbar"><a class="back" href="./index.html">← На главную</a></div>
+  <h1>Что ещё нужно до реального DAO</h1>
+
+  <div class="panel">
+    <p>Сейчас роль DAO выполняет обычный кошелёк, а полное on-chain управление через DAO ещё не включено.</p>
+  </div>
+
+  <div class="panel">
+    <h3>Что нужно добавить в production:</h3>
+    <ol>
+      <li>Заменить обычный DAO-кошелёк на DAO-казначейство/голосование.</li>
+      <li>DAO-решения (выдача лимитов менеджерам, изменение параметров) проводить через голосование.</li>
+      <li>Зафиксировать production-источник цены (oracle governance, fallback-политика, мониторинг stale-данных).</li>
+      <li>Ограничить тестовые ключи и закрыть доступ к приватным данным.</li>
+    </ol>
+  </div>
+
+  <div class="panel">
+    <p>Текущий дизайн уже совместим с DAO-заменой: достаточно сменить авторизацию вызовов на DAO-механику без изменения базовой структуры очередей и билетов.</p>
+  </div>
+</body>
+</html>

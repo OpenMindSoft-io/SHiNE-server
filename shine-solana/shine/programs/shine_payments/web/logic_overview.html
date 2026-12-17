@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Логика работы — Shine Payments Mainnet</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1218;
+      --panel: #171b24;
+      --text: #e8edf6;
+      --muted: #97a3b8;
+      --line: #2a3242;
+      --code: #1e2633;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 20px; max-width: 1800px; line-height: 1.45; background: var(--bg); color: var(--text); }
+    .topbar { margin-bottom: 12px; }
+    .back { color: var(--muted); text-decoration: none; font-size: 18px; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 14px; background: var(--panel); }
+    .muted { color: var(--muted); }
+    code { background: var(--code); padding: 2px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="topbar"><a class="back" href="./index.html">← На главную</a></div>
+  <h1>Логика работы Shine Payments (тестовый этап)</h1>
+  <div class="panel">
+    <p>Система работает в <b>Mainnet</b>. Экономика хранится в <b>USD-центах</b>, а реальные переводы происходят в SOL.</p>
+    <p>Курс SOL/USD берётся из Pyth прямо в контракте при покупке и при шаге выплаты. Цена проверяется на актуальность (не старше 120 секунд).</p>
+  </div>
+
+  <div class="panel">
+    <h3>1. Очереди и билеты</h3>
+    <p>Есть две очереди: очередь 1 и очередь 2. Каждый билет — отдельный PDA с полями: очередь, индекс, получатель, сумма выплаты, флаг выплачен/нет, сумма долга перед билетом.</p>
+  </div>
+
+  <div class="panel">
+    <h3>2. Покупка билета</h3>
+    <p>Обычная покупка создаёт билет только в очереди 1. Пользователь может ввести сумму в USD или SOL на UI. В контракте сумма переводится по курсу в USD-центы, а выплата билета рассчитывается как <code>purchase_usd_cents * coef</code>.</p>
+  </div>
+
+  <div class="panel">
+    <h3>3. Менеджерские билеты</h3>
+    <p>DAO может выдать менеджеру лимиты на добавление билетов отдельно в очередь 1 и очередь 2. Менеджер создаёт билеты без денежного перевода, но с уменьшением своего доступного лимита.</p>
+  </div>
+
+  <div class="panel">
+    <h3>4. Порядок выплат</h3>
+    <p>Приоритет всегда у очереди 1. Если в очереди 1 нет невыплаченных билетов, идут выплаты очереди 2. Если в процессе выплат очереди 2 снова появляется билет в очереди 1, приоритет возвращается к очереди 1.</p>
+    <p>Шаг выплаты: для очереди 1 в DAO уходит 1x от выплаты тикета, для очереди 2 в DAO уходит 2x от выплаты тикета. Дополнительно вызывающий получает награду в SOL.</p>
+    <p>Если обе очереди пустые/выплачены — доступный остаток inflow-вольта переводится в DAO (без награды вызывающему).</p>
+  </div>
+
+  <div class="panel">
+    <h3>5. Тестовый режим пополнения выплат</h3>
+    <p>Пока регистрация/авто-поток пополнения не завершены, inflow-вольт для выплат пополняется вручную, после чего выполняются шаги выплат.</p>
+  </div>
+
+  <div class="panel muted">
+    Подробная версия в документе репозитория: <code>shine/doc/SHINE_PAYMENTS_V2.md</code>.
+  </div>
+</body>
+</html>

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Главная — Shine Payments Mainnet</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f1218;
+      --panel: #171b24;
+      --text: #e8edf6;
+      --muted: #97a3b8;
+      --line: #2a3242;
+      --hover: #1f2634;
+      --code: #1e2633;
+    }
+    * { box-sizing: border-box; }
+    body { font-family: Arial, sans-serif; margin: 20px; background: var(--bg); color: var(--text); }
+    .wrap { width: 100%; max-width: 1800px; }
+    .panel { border: 1px solid var(--line); border-radius: 8px; padding: 14px; margin-bottom: 14px; background: var(--panel); }
+    a.card {
+      display: block;
+      text-decoration: none;
+      color: inherit;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 12px;
+      background: var(--panel);
+    }
+    a.card:hover { background: var(--hover); }
+    .muted { color: var(--muted); }
+    code { background: var(--code); padding: 2px 4px; border-radius: 4px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>Shine Payments Mainnet</h1>
+    <div class="panel">
+      <div>Выберите страницу:</div>
+    </div>
+
+    <a class="card" href="./buy_ticket.html">
+      <h3>Покупка билета</h3>
+      <div class="muted">Создание нового билета в 1-й очереди: ввод в USD или SOL, хранение в USD-центах.</div>
+    </a>
+
+    <a class="card" href="./track_ticket.html">
+      <h3>Отслеживание билета</h3>
+      <div class="muted">Проверка позиции, статуса и шага выплат с SOL/USD курсом Pyth.</div>
+    </a>
+
+    <a class="card" href="./admin_tools.html">
+      <h3>Тех. инструменты</h3>
+      <div class="muted">Init, просмотр всех билетов, коэффициент/лимит в USD, награда шага в SOL.</div>
+    </a>
+
+    <a class="card" href="./dao_tools.html">
+      <h3>DAO-права менеджеров</h3>
+      <div class="muted">Выдача лимитов менеджерам в USD для добавления билетов в очередь 1/2.</div>
+    </a>
+
+    <a class="card" href="./dao_revoke_vote.html">
+      <h3>DAO revoke governance token</h3>
+      <div class="muted">UI для proposal/vote/execute на отзыв (burn/revoke) membership governance токенов.</div>
+    </a>
+
+    <a class="card" href="./manager_tools.html">
+      <h3>Инструменты менеджера</h3>
+      <div class="muted">Показ лимитов менеджера и создание билетов в очередь 1/2 в USD.</div>
+    </a>
+
+    <a class="card" href="./logic_overview.html">
+      <h3>Логика работы</h3>
+      <div class="muted">Кратко: как работают очереди, выплаты, лимиты и тестовый режим.</div>
+    </a>
+
+    <a class="card" href="./roadmap_dao.html">
+      <h3>Что ещё нужно до реального DAO</h3>
+      <div class="muted">Ограничения тестовой версии и шаги к production.</div>
+    </a>
+
+    <a class="card" href="./test_plan.html">
+      <h3>Сценарий тестирования</h3>
+      <div class="muted">Пошаговая методика тестов и возврата средств после теста.</div>
+    </a>
+  </div>
+</body>
+</html>

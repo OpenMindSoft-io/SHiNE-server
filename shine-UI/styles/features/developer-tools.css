@@ -1,0 +1,184 @@
+/* Diagnostics/admin/developer UI styles. */
+
+
+.pwa-diag-list {
+  gap: 8px;
+}
+
+
+.pwa-diag-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 10px;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  background: var(--surface);
+}
+
+
+.pwa-diag-key {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+
+.pwa-diag-value {
+  color: var(--text-primary);
+  font-size: 13px;
+  text-align: right;
+  word-break: break-word;
+}
+
+
+.pwa-diag-indicator {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+
+.pwa-diag-indicator.is-ok {
+  background: var(--success);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
+}
+
+
+.pwa-diag-indicator.is-warn {
+  background: var(--warning);
+}
+
+
+.pwa-diag-indicator.is-bad {
+  background: var(--danger);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 18%, transparent);
+}
+
+
+.pwa-diag-indicator.is-neutral {
+  background: var(--text-primary);
+}
+
+
+.pwa-diag-actions {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+
+.pwa-diag-recommendations {
+  gap: 6px;
+}
+
+
+.pwa-diag-json {
+  margin: 0;
+  max-height: 260px;
+  overflow: auto;
+  border-radius: 10px;
+  padding: 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--text-primary);
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent);
+}
+
+
+.arweave-uploads-screen {
+  box-sizing: border-box;
+  min-height: 100vh;
+  max-width: 100%;
+  overflow-x: hidden;
+  padding-top: 3.25rem;
+}
+
+
+.arweave-uploads-toolbar {
+  align-items: center;
+  background: linear-gradient(135deg, var(--surface), var(--surface));
+  border-bottom: 1px solid transparent;
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  box-sizing: border-box;
+  display: grid;
+  gap: 0.42rem;
+  grid-template-columns: 2.4rem minmax(0, 1fr) 2.4rem 2.4rem;
+  justify-content: stretch;
+  left: 0;
+  margin: 0;
+  padding: max(0.35rem, env(safe-area-inset-top)) 0.45rem 0.45rem;
+  position: fixed;
+  right: 0;
+  top: 0;
+  z-index: 15;
+}
+
+
+.arweave-uploads-back,
+.arweave-uploads-add,
+.arweave-uploads-menu-btn {
+  align-items: center;
+  aspect-ratio: 1;
+  display: inline-flex;
+  font-size: 1.2rem;
+  height: 2.35rem;
+  justify-content: center;
+  min-width: 0;
+  padding: 0;
+}
+
+
+.arweave-uploads-title {
+  align-self: center;
+  color: var(--text-primary);
+  font-size: 0.94rem;
+  font-weight: 800;
+  min-width: 0;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.arweave-uploads-menu {
+  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: 0.85rem;
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  display: grid;
+  min-width: 13rem;
+  padding: 0.35rem;
+  position: absolute;
+  right: 0.45rem;
+  top: calc(100% + 0.35rem);
+  z-index: 20;
+}
+
+
+.arweave-uploads-menu[hidden] {
+  display: none;
+}
+
+
+.arweave-uploads-menu .text-btn {
+  color: var(--text-primary);
+  text-align: left;
+}
+
+
+.arweave-uploads-list {
+  max-height: calc(100vh - 4.1rem);
+  min-height: calc(100vh - 4.1rem);
+  width: 100%;
+}
+.arweave-uploads-menu-btn .app-overflow-dots {
+  margin: auto;
+}
+
+/* Проверка Solana RPC: длинные адреса узлов переносятся, а не раздвигают экран */
+.solana-rpc-card { min-width: 0; }
+.solana-rpc-url, .solana-rpc-details { min-width: 0; overflow-wrap: anywhere; }

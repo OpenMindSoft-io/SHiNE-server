@@ -1,0 +1,60 @@
+# Add to existing Caddyfile or import once from it (NOT a replacement).
+# Each fallback DNS name must resolve directly to this Caddy host (DNS only).
+(shine_file_relay) {
+  @file_options {
+    method OPTIONS
+    path_regexp ^/[1-9A-HJ-NP-Za-km-z]{32,44}$
+  }
+  @file_read {
+    method GET HEAD
+    path_regexp ^/[1-9A-HJ-NP-Za-km-z]{32,44}$
+  }
+  header {
+    Access-Control-Allow-Origin "*"
+    Access-Control-Allow-Methods "GET, HEAD, OPTIONS"
+    Access-Control-Allow-Headers "Range, If-Range, If-None-Match, If-Modified-Since"
+    Access-Control-Expose-Headers "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified, Retry-After"
+    -Access-Control-Allow-Credentials
+    -Set-Cookie
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    defer
+  }
+  handle @file_options {
+    respond 204
+  }
+  handle @file_read {
+    reverse_proxy https://{args[0]} {
+      header_up Host {args[0]}
+      header_up -Cookie
+      header_up -Authorization
+      header_up -Referer
+      header_up -X-Forwarded-For
+      header_up -X-Forwarded-Host
+      header_up -X-Forwarded-Proto
+      header_up -CF-Connecting-IP
+      header_up -True-Client-IP
+    }
+  }
+  handle {
+    respond 404
+  }
+}
+
+files-2.example.org {
+  import shine_file_relay files.example.org
+}
+
+dm-files-2.example.org {
+  import shine_file_relay dm-files.example.org
+  header >Cache-Control "no-store"
+}
+
+files-2.dev.example.org {
+  import shine_file_relay files.dev.example.org
+}
+
+dm-files-2.dev.example.org {
+  import shine_file_relay dm-files.dev.example.org
+  header >Cache-Control "no-store"
+}

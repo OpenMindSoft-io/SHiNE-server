@@ -1,0 +1,22 @@
+[package]
+name = "shine_payments"
+version = "1.0.0"
+description = "Shine Payments 1.0 (очереди выплат)"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "shine_payments"
+doctest = false
+bench = false
+
+[dependencies]
+anchor-lang = "=0.31.1"
+pyth-solana-receiver-sdk = "=0.6.0"
+solana-program = "2.1.21"
+
+[features]
+default = []
+custom-heap = []
+custom-panic = []

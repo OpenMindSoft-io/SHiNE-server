@@ -1,0 +1,192 @@
+/* Общий контракт публикаций и ответов. */
+.channels-screen .channel-message-card {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 0 8px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  animation: none;
+}
+.channel-message-head-row { display: flex; align-items: center; gap: 8px; min-width: 0; flex-wrap: wrap; }
+.channel-message-author-tile { display: flex; flex: 1; gap: 12px; align-items: center; min-width: 0; min-height: 44px; padding: 0; text-align: left; cursor: pointer; }
+.channel-message-author { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; min-width: 0; }
+.channel-message-avatar.avatar { width: 36px; height: 36px; min-width: 36px; min-height: 36px; font-size: 14px; }
+.channel-message-card .author-line-num { display: none; }
+.channel-message-author .channel-message-time::before { content: '·'; margin-right: 6px; }
+.channel-message-title, .author-line-main { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; min-width: 0; }
+.author-line-login { font-size: .875rem; line-height: 1.25rem; font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.author-line-num, .channel-message-time { font-size: .75rem; line-height: 1.125rem; color: var(--text-secondary); }
+.channel-message-body { margin: 0; font-size: .9375rem; line-height: 1.4375rem; color: var(--text-primary); white-space: pre-wrap; overflow-wrap: anywhere; min-width: 0; }
+.channel-message-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+.channel-action-item { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 44px; min-height: 44px; padding: 8px; border-radius: 12px; color: var(--text-secondary); cursor: pointer; font-size: .75rem; }
+.channel-action-item:active { color: var(--text-primary); background: var(--surface); }
+@media (hover: hover) { .channel-action-item:hover { color: var(--text-primary); background: var(--surface); } }
+.channel-action-item.is-liked { color: var(--reaction-active); }
+.channel-action-item:disabled { opacity: .5; cursor: wait; }
+.channel-action-icon { display: inline-flex; font-size: 22px; line-height: 1; }
+.channel-action-icon svg { width: 22px; height: 22px; }
+.channel-action-counter { color: inherit; font-size: .75rem; }
+.channel-action-counter:empty { display: none; } /* ноль не показываем — только иконку */
+.channel-action-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0,0,0,0); }
+.channel-action-reply, .thread-reply-btn { margin-left: auto; color: var(--accent); }
+.channel-action-reply .channel-action-label, .thread-reply-btn .channel-action-label { position: static; width: auto; height: auto; clip: auto; }
+.channel-action-reply .channel-action-icon, .channel-action-reply .channel-action-counter, .thread-reply-btn .channel-action-icon, .thread-reply-btn .channel-action-counter { display: none; }
+.channel-message-more { width: 44px; height: 44px; margin-left: auto; font-size: 24px; color: var(--text-secondary); }
+.channel-message-kind-badge, .channel-message-type-button { min-height: 28px; padding: 6px 10px; border-radius: 8px; color: var(--accent); background: var(--surface-selected); font-size: .75rem; }
+.channel-message-type-button:not(:disabled) { min-height: 44px; cursor: pointer; }
+.message-edited-marker { font-size: .75rem; color: var(--text-secondary); }
+.deleted-message-pill { min-height: 44px; text-align: left; color: var(--text-secondary); padding: 8px 0; }
+.channel-header-title, .channel-header-owner { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-header-owner { color: var(--text-secondary); font-size: .75rem; line-height: 1rem; font-weight: 400; }
+/* Нижняя панель экранов канала: поверхность с линией сверху, как шапка */
+.channel-composer { display: flex; gap: 8px; margin: 0 -12px; padding: 9px 12px calc(11px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border-subtle); }
+.channel-compose-bar {
+  width: 100%;
+  min-height: 48px;
+  padding: 0 6px 0 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--border-control);
+  border-radius: 24px;
+  color: var(--text-secondary);
+  background: var(--surface);
+  font: inherit;
+  font-size: 1rem;
+  text-align: left;
+  cursor: text;
+  transition: border-color 160ms ease;
+}
+.channel-compose-bar:active { border-color: var(--accent); }
+@media (hover: hover) { .channel-compose-bar:hover { border-color: var(--accent); } }
+.channel-compose-bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.channel-compose-bar__text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.channel-compose-bar__icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; color: var(--on-accent); background: var(--accent); flex-shrink: 0; }
+.channel-compose-bar__icon svg { width: 20px; height: 20px; stroke-width: 2.2; }
+
+.channel-day-separator { display: flex; justify-content: center; margin: 8px 0 10px; }
+.channel-day-separator span { padding: 3px 10px; border-radius: 999px; color: var(--text-secondary); background: color-mix(in srgb, var(--surface) 88%, transparent); border: 1px solid var(--border-subtle); font-size: .75rem; line-height: 1.125rem; backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); }
+.blockchain-details-grid { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 8px; font-size: .75rem; }
+.blockchain-details-grid code, .blockchain-raw-block { overflow-wrap: anywhere; white-space: pre-wrap; }
+.blockchain-raw-block { max-height: 40vh; overflow: auto; padding: 12px; background: var(--background); }
+.draft-attachments { display: flex; flex-wrap: wrap; gap: 8px; }
+.draft-attachment-chip { max-width: 100%; overflow-wrap: anywhere; }
+.modal-danger-action { width: 100%; color: var(--danger); }
+.thread-reply-context { color: var(--text-secondary); font-size: .75rem; line-height: 1.125rem; border-left: 2px solid var(--border-control); padding-left: 10px; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) { .channels-screen *, .channel-composer * { animation: none; scroll-behavior: auto; transition: none; } }
+
+/* Запись автора в его канале (макет V4): плоская, на всю ширину, между записями — линия с отступами */
+.channels-screen .channel-message-card.channel-message-card--owner { gap: 0; margin: 0; padding: 20px 0 8px; border: 0; position: relative; }
+.channels-screen .channel-message-card--owner + .channel-message-card--owner::before { content: ''; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--border-subtle); }
+.channels-screen .channel-message-card--owner .channel-message-body { font-size: 1rem; line-height: 1.52; }
+.channel-message-card--owner .channel-message-head-row[hidden] { display: none; }
+.channel-message-card--owner .message-attachment-carousel { width: calc(100% + 2 * var(--page-gutter)); max-width: none; margin: 0 calc(-1 * var(--page-gutter)) 14px; }
+.channel-message-card--owner .message-attachment-carousel-viewport { border: 0; border-radius: 0; }
+.topbar-identity .avatar.channel-profile-avatar { --channel-avatar-size: 40px; width: 40px; height: 40px; min-width: 40px; min-height: 40px; font-size: 22px; border-radius: 50%; }
+.channel-message-card--owner .channel-message-actions { gap: 0; margin: 6px -8px 0; min-height: 50px; flex-wrap: nowrap; }
+/* Равный шаг иконок: каждое действие – ячейка 56 px, иконка у левого края, счётчик внутри ячейки (влезает и «999»). */
+.channel-message-card--owner .channel-action-item { width: 56px; min-width: 56px; min-height: 44px; padding: 0 0 0 8px; gap: 5px; justify-content: flex-start; border-radius: 10px; font-variant-numeric: tabular-nums; }
+.channel-message-card--owner .channel-action-discussion { width: auto; padding-right: 8px; }
+.channel-message-card--owner .channel-action-icon svg { width: 23px; height: 23px; }
+.channel-message-card--owner .channel-action-share .channel-action-icon svg { width: 25px; height: 25px; }
+.channel-action-item.is-liked svg { fill: currentColor; }
+.channel-action-faces { display: inline-flex; align-items: center; margin-left: 2px; padding-right: 3px; }
+.channel-action-faces .avatar.channel-action-face { width: 22px; height: 22px; min-width: 22px; min-height: 22px; font-size: 10px; border: 2px solid var(--background); }
+.channel-action-faces .channel-action-face + .channel-action-face { margin-left: -6px; }
+.channel-message-meta { display: flex; align-items: center; gap: var(--space-1); margin-left: auto; min-width: 0; padding-left: 4px; }
+.channel-message-meta .channel-message-time { white-space: nowrap; }
+.channel-message-meta .channel-message-time::before { content: none; }
+.channel-message-meta .channel-message-more { display: inline-grid; place-items: center; width: 36px; height: 44px; min-height: 44px; margin: 0 -4px 0 0; padding: 0; }
+.channel-message-more svg { display: block; width: 20px; height: 20px; }
+@media (max-width: 360px) { .channel-message-card--owner .channel-action-item { width: 50px; min-width: 50px; } .channel-message-meta .channel-message-time { font-size: .6875rem; } }
+
+/* Нижняя панель ленты: «Новая запись» у владельца, «Подписаться» у читателя */
+.channel-new-post { width: 100%; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 8px; border: 0; border-radius: 12px; background: var(--surface-selected); color: var(--action); font: inherit; font-weight: 600; cursor: pointer; }
+.channel-new-post svg { width: 21px; height: 21px; }
+.channel-new-post:active { background: color-mix(in srgb, var(--surface-selected) 85%, var(--text-primary)); }
+@media (hover: hover) { .channel-new-post:hover { background: color-mix(in srgb, var(--surface-selected) 85%, var(--text-primary)); } }
+.channel-new-post:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+
+.channels-screen--channel, .channels-screen--thread { padding-bottom: 8px; }
+.channel-message-card--owner .message-attachment-media { height: auto; max-height: 70vh; object-fit: cover; }
+
+/* Запись открывается нажатием – курсор как у ссылки. */
+.channels-screen .channel-message-card.is-openable { cursor: pointer; }
+/* Запись канала в раскладке Threads: аватар канала слева, название и возраст сверху, текст и действия – колонкой под названием. */
+.channels-screen .channel-message-card.channel-message-card--threads { padding: 14px 0 4px 48px; }
+.channel-message-card--threads .channel-message-head-row { flex-wrap: nowrap; min-height: 22px; }
+.channel-message-card--threads .channel-message-author-tile { gap: 0; min-height: 22px; }
+.channel-message-card--threads .avatar.channel-message-avatar { position: absolute; top: 14px; left: 0; }
+/* Общий :hover кнопок – filter: brightness(); фильтр делает плитку автора контейнером для
+   абсолютного аватара, и при наведении (на телефоне – после касания) аватар прыгал на текст. */
+.channel-message-card--threads .channel-message-author-tile:is(:hover, :active) { filter: none; }
+.channel-message-card--threads .channel-message-author-tile:active .author-line-login { color: var(--accent); }
+@media (hover: hover) { .channel-message-card--threads .channel-message-author-tile:hover .author-line-login { color: var(--accent); } }
+.channel-message-card--threads .avatar.channel-profile-avatar { width: 36px; height: 36px; min-width: 36px; min-height: 36px; border-radius: 50%; font-size: 15px; }
+.channel-message-card--threads .author-line-login { font-size: .9375rem; }
+.channel-message-card--threads .channel-message-author .channel-message-time::before { content: none; }
+.channel-message-card--threads .channel-message-time { font-size: .875rem; line-height: 1.25rem; }
+.channel-message-card--threads .channel-message-more { width: 36px; height: 28px; margin: -4px -8px -4px auto; display: inline-grid; place-items: center; }
+.channels-screen .channel-message-card--threads .channel-message-body { margin-top: 2px; font-size: .9375rem; line-height: 1.4375rem; }
+.channel-message-card--threads .message-attachment-carousel { width: 100%; margin: 8px 0 2px; }
+.channel-message-card--threads .message-attachment-carousel-viewport { border: 1px solid var(--border-subtle); border-radius: 12px; }
+.channel-message-card--threads .channel-message-actions { min-height: 40px; margin: 2px 0 0 -10px; }
+.channel-message-card--threads .channel-action-item { width: auto; min-width: 44px; min-height: 40px; padding: 0 12px 0 10px; gap: 5px; }
+.channel-message-card--threads .channel-action-icon svg, .channel-message-card--threads .channel-action-share .channel-action-icon svg { width: 21px; height: 21px; }
+.channel-message-card--threads .channel-action-counter { font-size: .8125rem; }
+/* Открытая запись в обсуждении: аватар в шапке, текст на всю ширину и крупнее. */
+.channels-screen .channel-message-card.channel-message-card--threads-focus { padding: 14px 0 4px; }
+.channel-message-card--threads-focus .channel-message-head-row { min-height: 40px; }
+.channel-message-card--threads-focus .channel-message-author-tile { gap: 10px; }
+.channel-message-card--threads-focus .avatar.channel-message-avatar { position: relative; top: auto; }
+.channels-screen .channel-message-card--threads-focus .channel-message-body { margin-top: 10px; font-size: 1.0625rem; line-height: 1.55; }
+.channel-message-card--threads-focus .channel-message-actions { margin-top: 6px; }
+
+/* Число лайков отдельно от действия: нажатие открывает статистику, а не меняет лайк. */
+.channel-action-like-stats { min-width: 28px; padding-inline: 4px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.channel-message-card--owner .channel-action-like-stats { width: auto; min-width: 28px; padding-inline: 4px; }
+
+/* Данные и проверка блока: единый диалог ленты и обсуждения. */
+.block-proof-card { width: min(100%, 540px); max-height: min(90dvh, 920px); overflow-y: auto; gap: 14px; }
+.block-proof-header { display: flex; align-items: center; gap: 14px; }
+.block-proof-header .modal-title { margin: 0 0 4px; }
+.block-proof-header .meta-muted { margin: 0; line-height: 1.4; }
+.block-proof-icon { display: grid; place-items: center; width: 46px; height: 46px; flex: none; border-radius: 14px; color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--surface)); font-size: 1.4rem; }
+.block-proof-facts { display: grid; border: 1px solid var(--border-subtle); border-radius: 14px; overflow: hidden; }
+.block-proof-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; padding: 10px 12px; font-size: .85rem; }
+.block-proof-row + .block-proof-row { border-top: 1px solid var(--border-subtle); }
+.block-proof-row > span, .block-proof-hash > span { color: var(--text-secondary); }
+.block-proof-row > strong, .block-proof-row > code { text-align: right; overflow-wrap: anywhere; min-width: 0; font-size: inherit; font-weight: 600; }
+.block-proof-status { display: inline-flex; width: fit-content; align-items: center; gap: 8px; padding: 6px 10px; border-radius: 20px; border: 1px solid var(--border-subtle); font-size: .8rem; font-weight: 600; }
+.block-proof-status--success { color: #228b66; }
+.block-proof-status--pending { color: #b47a1a; }
+.block-proof-status--unknown { color: var(--text-secondary); }
+.block-proof-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.block-proof-hash { display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; font-size: .8rem; }
+.block-proof-hash > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.block-proof-hash code { font-size: .84rem; overflow-wrap: anywhere; }
+.block-proof-copy-icon { flex: none; min-width: 34px; min-height: 34px; border: 1px solid var(--border-subtle); background: var(--surface); border-radius: 10px; color: var(--text-secondary); cursor: pointer; }
+.block-proof-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.block-proof-actions .secondary-btn { min-width: 0; padding: 10px 9px; text-align: center; font-size: .82rem; }
+.block-proof-actions .block-proof-link { display: flex; justify-content: center; align-items: center; text-decoration: none; }
+.block-proof-actions .block-proof-link[hidden] { display: none; }
+.block-proof-actions .block-proof-verify { grid-column: 1 / -1; }
+.block-proof-results { display: flex; flex-direction: column; gap: 8px; }
+.block-proof-results[hidden] { display: none; }
+.block-proof-check { display: flex; gap: 10px; align-items: flex-start; padding: 9px 11px; border-radius: 10px; border: 1px solid var(--border-subtle); font-size: .82rem; }
+.block-proof-check > span { font-weight: 800; font-size: 1rem; }
+.block-proof-check--valid > span { color: #228b66; }
+.block-proof-check--invalid > span { color: var(--danger); }
+.block-proof-check > div { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.block-proof-check small { overflow-wrap: anywhere; color: var(--text-secondary); }
+.block-proof-raw { border-top: 1px solid var(--border-subtle); padding-top: 10px; }
+.block-proof-raw summary { cursor: pointer; color: var(--text-secondary); font-size: .83rem; }
+.block-proof-raw pre { margin: 10px 0; font-size: .72rem; }
+@media (max-width: 380px) { .block-proof-actions { grid-template-columns: 1fr; } .block-proof-actions .block-proof-verify { grid-column: auto; } }
+
+.block-proof-warning { margin: 0; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 10px; font-size: .8rem; }

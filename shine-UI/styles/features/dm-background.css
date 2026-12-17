@@ -1,0 +1,225 @@
+/* ===== Фон личного чата =====
+ * Слой под лентой (js/pages/chat-view.js), стеклянные поверхности поверх него и шторка выбора
+ * (js/components/dm-background-sheet.js). Список фонов: js/services/dm-chat-backgrounds.js.
+ * Сам материал пузырей и поля ввода — chat.css, «Объём»: здесь меняется только их заливка. */
+
+.dm-bg-image { background: var(--dm-bg-dark) center / cover no-repeat; }
+:root[data-theme='light'] .dm-bg-image { background-image: var(--dm-bg-light); }
+
+/* fixed считается от .app-shell (у неё transform) и обрезается ею: фон тянется и под полем ввода, а высота по
+ * «большому» экрану не меняется, когда открывается клавиатура, — картинка не прыгает. */
+.dm-chat-bg {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: -1;
+  height: 100vh;
+  height: 100lvh;
+  pointer-events: none;
+}
+.dm-chat-bg[hidden] { display: none; }
+
+/* Затемнения оболочки — цвета обычного фона: на картинке они видны тёмными полосами. */
+.app-shell:has(.dm-chat-screen.has-dm-bg) :is(.app-shell-fade--top, .app-shell-fade--bottom) { display: none; }
+
+.dm-chat-screen.has-dm-bg .bubble.in { --dm-fill: color-mix(in srgb, var(--surface) 66%, transparent); }
+.dm-chat-screen.has-dm-bg .bubble.out { --dm-fill: color-mix(in srgb, var(--bubble-out) 68%, transparent); }
+.dm-chat-screen.has-dm-bg .dm-day-separator span { background: color-mix(in srgb, var(--surface) 74%, transparent); }
+
+/* Под панелью ввода проезжают сообщения: размытие одно на экран, а не под каждым пузырём. Панель — до самых краёв
+ * экрана (обычно она уже на 4px с каждой стороны, на картинке это видно полосками); само поле остаётся на месте. */
+.composer-slot .dm-chat-input.has-dm-bg {
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding-inline: 10px;
+}
+.dm-chat-input.has-dm-bg {
+  --dm-fill: color-mix(in srgb, var(--bubble-out) 55%, transparent);
+  background: color-mix(in srgb, var(--surface) 52%, transparent);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+.dm-chat-input.has-dm-bg .dm-input::placeholder { color: var(--text-secondary); }
+
+/* --- Цвет микрофона ---
+ * У каждого фона свой --dm-mic (в его блоке цветов). Внутри поля ввода он заменяет акцент темы: микрофон, запись (круг,
+ * ореол, волна, полёт в корзину), кнопка «Отправить», курсор и рамка фокуса — одного цвета с фоном. */
+.dm-chat-input.has-dm-bg {
+  --accent: var(--dm-mic);
+  --accent-pressed: color-mix(in srgb, var(--dm-mic) 88%, var(--background));
+  --on-accent: color-mix(in srgb, var(--dm-mic) 16%, black);
+  --surface-selected: color-mix(in srgb, var(--dm-mic) 14%, transparent); /* кружок под кнопкой при наведении */
+}
+:root[data-theme='light'] .dm-chat-input.has-dm-bg { --on-accent: white; }
+.dm-chat-input.has-dm-bg .dm-composer-bar .dm-send-btn[data-mode='voice'] { color: var(--accent); }
+
+/* «Туманность»: сообщения обычных цветов, свой только микрофон. */
+[data-dm-bg='nebula'] { --dm-mic: #bdb6e4; }
+:root[data-theme='light'] [data-dm-bg='nebula'] { --dm-mic: #665e9e; }
+
+/* --- Светящиеся сообщения (has-dm-glow) ---
+ * Фон с `glow` в списке даёт сообщениям и полю ввода свой свет: тёмная сердцевина, свечение от краёв внутрь и искры на
+ * канте. Меняются только переменные материала «Объём» (chat.css). Цвета — пять --dm-tint-* в блоке фона ниже: они от
+ * картинки, а не от палитры, потому что фон один и тот же при любом акценте. */
+.dm-chat-screen.has-dm-glow .bubble.out {
+  --dm-fill: color-mix(in srgb, var(--dm-tint-core) 80%, transparent);
+  --dm-glow: color-mix(in srgb, var(--dm-tint-light) 32%, transparent);
+  --dm-sheen: color-mix(in srgb, var(--dm-tint-light) 44%, transparent);
+  --dm-sheen-soft: color-mix(in srgb, var(--dm-tint-light) 50%, transparent);
+  --dm-inner: inset 0 0 24px -6px color-mix(in srgb, var(--dm-tint-light) 62%, transparent), inset 0 14px 20px -12px color-mix(in srgb, var(--dm-tint-light) 78%, transparent);
+  --dm-drop: 0 -3px 16px -7px color-mix(in srgb, var(--dm-tint-light) 80%, transparent), 0 0 12px -4px color-mix(in srgb, var(--dm-tint-light) 44%, transparent), 0 10px 22px -14px rgb(0 0 0 / .75);
+  --dm-rim:
+    radial-gradient(46% 46% at 58% 0, var(--dm-tint-spark), transparent),
+    radial-gradient(34% 30% at 64% 100%, var(--dm-tint-spark), transparent),
+    radial-gradient(22% 60% at 100% 100%, color-mix(in srgb, var(--dm-tint-light) 55%, var(--dm-tint-spark)), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--dm-tint-light) 72%, var(--dm-tint-spark)), color-mix(in srgb, var(--dm-tint-light) 46%, transparent) 42%, color-mix(in srgb, var(--dm-tint-light) 66%, transparent));
+}
+.dm-chat-screen.has-dm-glow .bubble.in {
+  --dm-fill: color-mix(in srgb, var(--dm-tint-slate) 78%, transparent);
+  --dm-glow: color-mix(in srgb, var(--dm-tint-mist) 12%, transparent);
+  --dm-sheen: color-mix(in srgb, var(--dm-tint-mist) 22%, transparent);
+  --dm-sheen-soft: color-mix(in srgb, var(--dm-tint-mist) 16%, transparent);
+  --dm-inner: inset 0 0 22px -6px color-mix(in srgb, var(--dm-tint-mist) 46%, transparent);
+  --dm-drop: 0 10px 22px -14px rgb(0 0 0 / .75);
+  --dm-rim:
+    radial-gradient(30% 40% at 24% 0, var(--dm-tint-spark), transparent),
+    radial-gradient(26% 40% at 34% 100%, color-mix(in srgb, var(--dm-tint-light) 80%, var(--dm-tint-spark)), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--dm-tint-mist) 62%, transparent), color-mix(in srgb, var(--dm-tint-mist) 38%, transparent));
+}
+.dm-chat-screen.has-dm-glow .dm-voice-card__play {
+  --dm-rim: color-mix(in srgb, var(--dm-tint-mist) 42%, transparent);
+  background: color-mix(in srgb, var(--dm-tint-mist) 17%, transparent);
+  box-shadow: none;
+}
+.dm-chat-screen.has-dm-glow .dm-voice-card__wave:not(.dm-voice-card__wave--played) { color: color-mix(in srgb, currentColor 62%, transparent); }
+.dm-chat-screen.has-dm-glow .dm-security-notice__icon { --lock-tone: var(--dm-tint-light); }
+.dm-chat-screen.has-dm-glow :is(.dm-voice-card__meta, .dm-attachment-expiry, .bubble-meta, .dm-security-notice) { color: color-mix(in srgb, var(--text-secondary) 40%, var(--text-primary)); }
+.dm-chat-input.has-dm-bg.has-dm-glow {
+  --dm-fill: color-mix(in srgb, var(--dm-tint-slate) 66%, transparent);
+  --dm-inner: inset 0 0 22px -8px color-mix(in srgb, var(--dm-tint-mist) 44%, transparent);
+  --dm-rim:
+    radial-gradient(26% 60% at 64% 0, var(--dm-tint-spark), transparent),
+    radial-gradient(26% 60% at 62% 100%, var(--dm-tint-spark), transparent),
+    radial-gradient(20% 60% at 6% 0, var(--dm-tint-spark), transparent),
+    color-mix(in srgb, var(--dm-tint-mist) 62%, transparent);
+  border-top-color: transparent;
+  background: linear-gradient(180deg, transparent, color-mix(in srgb, var(--dm-tint-core) 46%, transparent));
+}
+:root[data-theme='light'] .dm-chat-screen.has-dm-glow :is(.bubble.in, .bubble.out) { --dm-drop: 0 10px 22px -14px rgb(70 40 150 / .42); }
+
+/* «Затмение»: световые дуги. Видны целиком на любом экране; вспышки почти белые, поэтому тексту, который лежит прямо
+ * на фоне, нужна подложка. */
+[data-dm-bg='eclipse'] { --dm-mic: #a78cff; --dm-tint-light: #9a60ff; --dm-tint-spark: #ecd6ff; --dm-tint-core: #2e2950; --dm-tint-slate: #2a2c49; --dm-tint-mist: #98a1d6; }
+:root[data-theme='light'] [data-dm-bg='eclipse'] { --dm-mic: #6a45e0; --dm-tint-light: #a685f6; --dm-tint-spark: #d8c5ff; --dm-tint-core: #ebe1ff; --dm-tint-slate: #fbfaff; --dm-tint-mist: #a9a3d8; }
+.dm-bg-image[data-dm-bg='eclipse'] { background-size: 100% 100%; }
+.dm-chat-screen[data-dm-bg='eclipse'] :is(.dm-security-notice, .bubble--emoji-only .bubble-meta, .chat-unread-separator > span) { background: color-mix(in srgb, var(--dm-tint-core) 82%, transparent); border-radius: 18px; }
+.dm-chat-screen[data-dm-bg='eclipse'] .dm-security-notice { padding-block: 18px; }
+.dm-chat-screen[data-dm-bg='eclipse'] :is(.bubble--emoji-only .bubble-meta, .chat-unread-separator > span) { padding: 1px 8px; }
+
+/* --- Отблески (has-dm-flash) ---
+ * Фон с `flash` в списке ещё и отражается в сообщениях: у кромки пузыря — картинка-отблеск, у отправленных голосовых —
+ * цветные кнопка и волна. Картинки и цвета волны задаёт блок фона: --dm-flash-* (отправленные: угол и нижняя кромка;
+ * -in-* — входящие) и --dm-wave-*. */
+.dm-chat-screen.has-dm-flash .bubble.out {
+  --dm-flash:
+    var(--dm-flash-corner) right -30px top 0 / 136px 48px no-repeat,
+    var(--dm-flash-edge) right var(--dm-flash-x, 78px) bottom 0 / 136px 45px no-repeat,
+    radial-gradient(70% 130% at 106% 30%, color-mix(in srgb, var(--dm-tint-light) 34%, transparent), transparent 72%),
+    linear-gradient(90deg, color-mix(in srgb, var(--dm-tint-mist) 20%, transparent), transparent 46%);
+  --dm-sheen: color-mix(in srgb, var(--dm-tint-mist) 30%, transparent);
+  --dm-glow: color-mix(in srgb, var(--dm-tint-light) 24%, transparent);
+  --dm-rim:
+    radial-gradient(40% 40% at 72% 100%, var(--dm-tint-spark), transparent),
+    linear-gradient(180deg, color-mix(in srgb, var(--dm-tint-light) 34%, var(--dm-tint-spark)), color-mix(in srgb, var(--dm-tint-light) 62%, transparent) 30%, color-mix(in srgb, var(--dm-tint-light) 60%, transparent) 74%, color-mix(in srgb, var(--dm-tint-light) 62%, var(--dm-tint-spark)));
+  --dm-inner: inset 0 0 22px -7px color-mix(in srgb, var(--dm-tint-light) 58%, transparent), inset 0 10px 18px -12px color-mix(in srgb, var(--dm-tint-light) 60%, transparent);
+}
+/* Днём тонкий отблеск на светлом стекле читается пятном: остаётся только свет. */
+:root[data-theme='light'] .dm-chat-screen.has-dm-flash .bubble.out { --dm-flash: radial-gradient(70% 130% at 106% 30%, color-mix(in srgb, var(--dm-tint-light) 34%, transparent), transparent 72%); }
+/* Отблески не на одном и том же месте у соседних сообщений. */
+.dm-chat-screen.has-dm-flash .bubble.out:nth-child(3n) { --dm-flash-x: 112px; }
+.dm-chat-screen.has-dm-flash .bubble.out:nth-child(3n + 1) { --dm-flash-x: 54px; }
+.dm-chat-screen.has-dm-flash .bubble.out:has(.dm-attachment-stack) { --dm-flash-x: 46px; } /* между сроком вложения и временем */
+.dm-chat-screen.has-dm-flash .bubble.in {
+  --dm-sheen: color-mix(in srgb, var(--dm-tint-mist) 52%, transparent);
+  --dm-sheen-soft: color-mix(in srgb, var(--dm-tint-mist) 26%, transparent);
+  --dm-inner: inset 0 0 24px -7px color-mix(in srgb, var(--dm-tint-mist) 66%, transparent);
+  --dm-rim: linear-gradient(180deg, color-mix(in srgb, var(--dm-tint-mist) 40%, var(--dm-tint-spark)), color-mix(in srgb, var(--dm-tint-mist) 58%, transparent) 34%, color-mix(in srgb, var(--dm-tint-mist) 56%, transparent) 70%, color-mix(in srgb, var(--dm-tint-mist) 74%, var(--dm-tint-spark)));
+}
+.dm-chat-screen.has-dm-flash .bubble.in:not(:has(.dm-attachment-stack)) {
+  --dm-flash:
+    var(--dm-flash-in-corner) right -16px top 0 / 136px 48px no-repeat,
+    var(--dm-flash-in-edge) left -34px bottom 0 / 120px 40px no-repeat;
+}
+:root[data-theme='light'] .dm-chat-screen.has-dm-flash .bubble.in:not(:has(.dm-attachment-stack)) { --dm-flash: none; }
+.dm-chat-screen.has-dm-flash .bubble.out .dm-voice-card__play {
+  --dm-rim: linear-gradient(160deg, var(--dm-tint-spark), color-mix(in srgb, var(--dm-tint-light) 60%, transparent) 60%);
+  background: radial-gradient(90% 70% at 34% 8%, color-mix(in srgb, var(--dm-tint-spark) 38%, transparent), transparent 72%), linear-gradient(165deg, color-mix(in srgb, var(--dm-tint-light) 82%, var(--dm-tint-core)), color-mix(in srgb, var(--dm-tint-light) 42%, var(--dm-tint-core)));
+}
+.dm-chat-screen.has-dm-flash .bubble.out .dm-voice-card__wave:not(.dm-voice-card__wave--played) .dm-voice-wave__bar { background: linear-gradient(180deg, var(--dm-wave-top), var(--dm-wave-bottom)); opacity: .86; }
+
+/* «Гроза»: облака с молниями, в сообщениях — молнии на кромке. */
+[data-dm-bg='storm'] { --dm-mic: #cf94ff; --dm-tint-light: #9a55f0; --dm-tint-spark: #efdcff; --dm-tint-core: #2c264a; --dm-tint-slate: #312e50; --dm-tint-mist: #a89cdc; --dm-wave-top: #e6d4ff; --dm-wave-bottom: #a878f6; }
+:root[data-theme='light'] [data-dm-bg='storm'] { --dm-mic: #8f3fd2; --dm-tint-light: #a67df3; --dm-tint-spark: #d9c6ff; --dm-tint-core: #ece2ff; --dm-tint-slate: #fbfaff; --dm-tint-mist: #aba2da; --dm-wave-top: #8a5be6; --dm-wave-bottom: #6a3fc8; }
+[data-dm-bg='storm'] {
+  --dm-flash-corner: url("../../img/chat-backgrounds/storm-flash-top.webp");
+  --dm-flash-edge: url("../../img/chat-backgrounds/storm-flash-bottom.webp");
+  --dm-flash-in-corner: var(--dm-flash-corner);
+  --dm-flash-in-edge: var(--dm-flash-edge);
+}
+
+/* «Северное сияние»: отправленные — зелёный свет с лучом снизу, входящие — голубой луч из угла. Зелёный ярче
+ * фиолетового, поэтому тексту, который лежит прямо на фоне, нужна подложка с мягким краем. */
+.dm-chat-screen[data-dm-bg='aurora'] .dm-security-notice { border-radius: 24px; background: color-mix(in srgb, var(--dm-tint-core) 58%, transparent); box-shadow: 0 0 22px 16px color-mix(in srgb, var(--dm-tint-core) 58%, transparent); }
+.dm-chat-screen[data-dm-bg='aurora'] :is(.bubble--emoji-only .bubble-meta, .chat-unread-separator > span) { padding: 1px 8px; border-radius: 18px; background: color-mix(in srgb, var(--dm-tint-core) 84%, transparent); }
+.dm-chat-screen[data-dm-bg='aurora'] .bubble.out:has(.dm-attachment-stack) { --dm-flash-x: 10px; } /* луч шире молнии: светлая точка — между сроком вложения и временем */
+:root[data-theme='light'] .dm-chat-screen[data-dm-bg='aurora'] .dm-security-notice { background: none; box-shadow: none; }
+[data-dm-bg='aurora'] { --dm-mic: #35e0b0; --dm-tint-light: #10dba0; --dm-tint-spark: #c4ffec; --dm-tint-core: #022c38; --dm-tint-slate: #0f3550; --dm-tint-mist: #58b4e2; --dm-wave-top: #dcf6fd; --dm-wave-bottom: #9fdcee; }
+:root[data-theme='light'] [data-dm-bg='aurora'] { --dm-mic: #0a7d60; --dm-tint-light: #5fd0ad; --dm-tint-spark: #b3ecd9; --dm-tint-core: #dff5ee; --dm-tint-slate: #fafdff; --dm-tint-mist: #8fc3e2; --dm-wave-top: #23987a; --dm-wave-bottom: #14705a; }
+[data-dm-bg='aurora'] {
+  --dm-flash-corner: none;
+  --dm-flash-edge: url("../../img/chat-backgrounds/aurora-flash-bottom.webp");
+  --dm-flash-in-corner: url("../../img/chat-backgrounds/aurora-flash-top.webp");
+  --dm-flash-in-edge: none;
+}
+:root[data-theme='light'] .dm-chat-screen[data-dm-bg='aurora'] :is(.bubble.in, .bubble.out) { --dm-drop: 0 10px 22px -14px rgb(10 80 100 / .4); }
+
+/* --- Шторка «Фон чата» --- */
+.dm-bg-sheet .sheet__card { width: min(100%, 420px); }
+.dm-bg-sheet__content { display: grid; gap: 14px; }
+.dm-bg-sheet__content > p { margin: 0; }
+.dm-bg-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.dm-bg-option {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  text-align: center;
+  cursor: pointer;
+}
+.dm-bg-option__preview {
+  position: relative;
+  display: grid;
+  align-content: end;
+  gap: 5px;
+  aspect-ratio: 3 / 4;
+  padding: 8px;
+  overflow: hidden;
+  border-radius: 14px;
+  background-color: var(--background);
+  box-shadow: inset 0 0 0 1px var(--border-subtle);
+}
+.dm-bg-option__bubble { width: 58%; height: 13px; border-radius: 7px 7px 7px 2px; background: color-mix(in srgb, var(--surface) 80%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--text-primary) 16%, transparent); }
+.dm-bg-option__bubble.is-out { width: 66%; justify-self: end; border-radius: 7px 7px 2px 7px; background: color-mix(in srgb, var(--bubble-out) 80%, transparent); }
+.has-dm-glow .dm-bg-option__bubble { background: color-mix(in srgb, var(--dm-tint-slate) 80%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dm-tint-mist) 46%, transparent); }
+.has-dm-glow .dm-bg-option__bubble.is-out { background: color-mix(in srgb, var(--dm-tint-core) 80%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--dm-tint-light) 70%, transparent), inset 0 0 8px -2px var(--dm-tint-light); }
+.dm-bg-option__check { position: absolute; top: 7px; right: 7px; display: none; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--accent); color: var(--on-accent); }
+.dm-bg-option__check svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.dm-bg-option[aria-pressed='true'] { color: var(--text-primary); }
+.dm-bg-option[aria-pressed='true'] .dm-bg-option__preview { box-shadow: inset 0 0 0 2px var(--accent); }
+.dm-bg-option[aria-pressed='true'] .dm-bg-option__check { display: grid; }
+.dm-bg-option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 3px; }
+@media (hover: hover) { .dm-bg-option:hover { color: var(--text-primary); } }

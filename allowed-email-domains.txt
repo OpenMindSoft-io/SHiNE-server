@@ -1,0 +1,177 @@
+# SHiNE: разрешённые домены email для БЕСПЛАТНОЙ регистрации.
+# Один домен на строку; без @. Строки с # — комментарии.
+# Сопоставление строгое: поддомены не разрешаются автоматически.
+# Список — политика допуска, НЕ гарантия доставки; некоторые адреса исторические.
+# Изменения вступают в силу после перезапуска Java-сервера.
+
+# Google
+gmail.com
+googlemail.com
+
+# Microsoft
+outlook.com
+outlook.de
+outlook.fr
+outlook.es
+outlook.it
+outlook.jp
+hotmail.com
+hotmail.co.uk
+hotmail.de
+hotmail.fr
+hotmail.es
+hotmail.it
+hotmail.com.br
+hotmail.co.jp
+hotmail.com.au
+live.com
+live.co.uk
+live.de
+live.fr
+live.nl
+live.com.au
+msn.com
+
+# Yandex
+yandex.ru
+yandex.com
+ya.ru
+yandex.by
+yandex.kz
+yandex.ua
+
+# Mail.ru
+mail.ru
+bk.ru
+list.ru
+inbox.ru
+internet.ru
+
+# Apple
+icloud.com
+me.com
+mac.com
+
+# Proton
+proton.me
+protonmail.com
+protonmail.ch
+pm.me
+
+# Yahoo
+yahoo.com
+yahoo.co.uk
+yahoo.de
+yahoo.fr
+yahoo.es
+yahoo.it
+yahoo.ca
+yahoo.com.br
+yahoo.co.jp
+yahoo.com.au
+yahoo.co.in
+yahoo.com.mx
+yahoo.com.sg
+yahoo.com.hk
+yahoo.com.tw
+ymail.com
+rocketmail.com
+
+# Rambler
+rambler.ru
+lenta.ru
+autorambler.ru
+myrambler.ru
+ro.ru
+
+# Germany / DACH
+gmx.de
+gmx.com
+gmx.net
+gmx.at
+gmx.ch
+web.de
+mailbox.org
+posteo.de
+
+# Poland
+wp.pl
+onet.pl
+interia.pl
+o2.pl
+gazeta.pl
+poczta.fm
+op.pl
+
+# Privacy-oriented services
+tuta.com
+tutanota.com
+tutanota.de
+tutanota.org
+tutamail.com
+keemail.me
+startmail.com
+runbox.com
+disroot.org
+
+# France
+orange.fr
+wanadoo.fr
+laposte.net
+free.fr
+sfr.fr
+netcourrier.com
+
+# Italy
+libero.it
+virgilio.it
+alice.it
+tin.it
+
+# Czechia and Slovakia
+seznam.cz
+email.cz
+post.cz
+centrum.cz
+atlas.cz
+centrum.sk
+azet.sk
+
+# Ukraine
+ukr.net
+i.ua
+
+# Other Europe
+abv.bg
+mail.bg
+freemail.hu
+citromail.hu
+
+# Korea
+naver.com
+daum.net
+hanmail.net
+nate.com
+
+# China
+qq.com
+163.com
+126.com
+yeah.net
+sina.com
+sohu.com
+139.com
+
+# Brazil
+bol.com.br
+uol.com.br
+ig.com.br
+
+# International
+zohomail.com
+zoho.com
+fastmail.com
+aol.com
+mail.com
+email.com
+hey.com

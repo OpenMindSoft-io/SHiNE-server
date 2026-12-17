@@ -1,0 +1,57 @@
+# SHiNE configuration EXAMPLE. This file is never loaded automatically.
+# Copy it to application.properties in the server working directory,
+# For ./gradlew startLocal the working directory is SHiNE-server/.
+# An internal classpath file is optional; the external file overrides it.
+# JVM -D properties and environment variables take precedence.
+# Never commit application.properties with real credentials.
+
+# Database: replace with your own test/server values.
+db.url=jdbc:postgresql://localhost:5432/shine
+db.user=
+db.password=
+server.SHiNE.login=
+
+# Solana/Arweave: disabled until configured.
+server.testMode=true
+# Protocol тегов Core/Data в тестовом режиме; в production всегда SHiNE.
+blockchain.protocolNamespace=test5511
+# Production requires explicit server.testMode=false. Cluster is derived.
+solana.rpcUrl=
+solana.users.sync.enabled=false
+arweave.blocks.publish.enabled=false
+arweave.blocks.sync.enabled=false
+# Independent lower limits; old App blocks are excluded by Protocol.
+arweave.blocks.sync.startBlockHeight=0
+arweave.registrations.sync.startBlockHeight=0
+
+# Temporary / testing endpoints: off by default.
+debug.tempApi.enabled=false
+test.freeAvatar.enabled=false
+
+# Other services: fill in real values only in the private config.
+dm.delivery.enabled=false
+webpush.vapid.public=
+webpush.vapid.private=
+webpush.vapid.subject=
+call.ice.turn.sharedSecret=
+
+# Email verification for free registration: requires the separate allowlist file.
+# The deployment script copies allowed-email-domains.txt alongside shine-server.jar.
+freeRegistration.email.allowedDomainsFile=allowed-email-domains.txt
+
+# R2 public attachment direct uploads (keep credentials in server environment)
+r2.publicBucket=shine-files
+# R2_ENDPOINT=https://<account>.r2.cloudflarestorage.com
+# R2_ACCESS_KEY_ID=...
+# R2_SECRET_ACCESS_KEY=...
+
+# R2 DM encrypted attachments (publicly downloadable ciphertext, 14-day lifecycle)
+r2.dmBucket=shine-dm
+# Configure R2 credentials via R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY
+
+# Registration signer: local (development) or external (production; no seed on server).
+freeRegistration.enabled=false
+freeRegistration.namespace=free
+freeRegistration.signerMode=local
+# Production with ESP32: freeRegistration.signerMode=external
+# freeRegistration.registrarSeedFile=/absolute/path/outside/repository.b64

@@ -1,0 +1,217 @@
+/* Строка человека в списках (js/components/person-row.js) – как строка списка чатов:
+ * аватар 48 px, имя, строка под ним, разделитель от текста, действия справа. */
+
+.person-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 68px;
+  background: linear-gradient(var(--border-subtle), var(--border-subtle)) right bottom / calc(100% - 64px) 1px no-repeat;
+  /* Строки за экраном не отрисовываются – список на сотни людей остаётся лёгким. */
+  content-visibility: auto;
+  contain-intrinsic-size: auto 68px;
+}
+
+.person-row:last-child {
+  background: none;
+}
+
+.person-row__main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 68px;
+  /* Слева запас под кольцо аватара: content-visibility обрезает всё, что за краем строки. */
+  padding: 10px 0 10px 4px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+@media (hover: hover) {
+  .person-row__main:hover {
+    background-color: color-mix(in srgb, var(--surface) 66%, transparent);
+  }
+}
+
+.person-row__main:active {
+  background-color: var(--surface-selected);
+}
+
+.person-row__main:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.person-row__avatar {
+  position: relative;
+  flex: 0 0 48px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+}
+
+.person-row__avatar .avatar.avatar-md {
+  width: 48px;
+  height: 48px;
+  min-width: 48px;
+  min-height: 48px;
+  font-size: 16px;
+}
+
+/* Близкие и сияющие – цветное кольцо, как на карте связей и в чатах. */
+.person-row--close .person-row__avatar .avatar {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--rel-family);
+}
+
+.person-row--shining .person-row__avatar .avatar {
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--rel-shining);
+}
+
+.person-row__mark {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 5;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 2px solid var(--background);
+  background: var(--note-mark-green);
+}
+
+.person-row__mark[data-mark='yellow'] { background: var(--note-mark-yellow); }
+.person-row__mark[data-mark='red'] { background: var(--note-mark-red); }
+.person-row__mark[data-mark='blue'] { background: var(--note-mark-blue); }
+.person-row__mark[data-mark='violet'] { background: var(--note-mark-violet); }
+.person-row__mark[data-mark='note'] {
+  background: var(--background);
+  box-shadow: inset 0 0 0 2px var(--text-secondary);
+}
+
+.person-row__text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.person-row__name {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.person-row__name-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+}
+
+.person-row__tag {
+  color: var(--accent);
+  font-weight: var(--weight-medium);
+}
+
+.person-row__sub,
+.person-row__note {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+}
+
+.person-row__note {
+  font-style: italic;
+}
+
+.person-row__action {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: 2px;
+  border-radius: 50%;
+  color: var(--text-secondary);
+}
+
+.person-row__action:active {
+  color: var(--accent);
+  background: var(--surface);
+}
+@media (hover: hover) {
+  .person-row__action:hover {
+    color: var(--accent);
+    background: var(--surface);
+  }
+}
+
+.person-row__action svg {
+  width: 21px;
+  height: 21px;
+}
+
+/* Главное действие строки («Дружить в ответ») – цветом, чтобы его было видно среди прочих. */
+.person-row__action--primary {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.person-row__action:disabled {
+  cursor: progress;
+}
+
+.person-list-section {
+  padding: var(--space-4) 0 var(--space-1) 4px;
+  color: var(--text-secondary);
+  font-size: var(--text-xs);
+  line-height: var(--leading-xs);
+  font-weight: var(--weight-bold);
+  letter-spacing: 0.02em;
+}
+
+/* «Показать всех · 40» под свёрнутым разделом списка. */
+.list-more {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 52px;
+  padding: 0 0 0 4px;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  text-align: left;
+  cursor: pointer;
+}
+
+.list-more svg {
+  flex: 0 0 auto;
+  width: 20px;
+  height: 20px;
+  margin: 0 26px 0 14px;
+}
+
+.list-more:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}

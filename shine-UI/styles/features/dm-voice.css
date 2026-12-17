@@ -1,0 +1,624 @@
+/* ===== Голосовые в личной переписке =====
+ * Пузырь с волной (components/dm-voice-card.js), запись: кнопка микрофона, панель записи,
+ * замок, подсказка и эффект удаления (components/dm-voice-recorder.js).
+ * Капсулой ввода и кнопкой отправки в обычном режиме владеет chat.css. */
+
+/* --- Волна: столбики для пузыря и живой записи --- */
+.dm-voice-wave {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px;
+  min-width: 0;
+  height: 100%;
+}
+
+.dm-voice-wave__bar {
+  flex: 0 0 3px;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  transform: scaleY(max(0.12, var(--level, 0)));
+}
+
+/* --- Пузырь голосового --- */
+.dm-voice-card {
+  min-width: min(260px, 72vw);
+  max-width: min(330px, 76vw);
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.dm-voice-card__play {
+  width: 42px;
+  height: 42px;
+  min-width: 42px;
+  padding: 0;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  position: relative;
+  /* Кант и блик — общий материал чата (chat.css, «Объём»). */
+  background:
+    radial-gradient(80% 60% at 30% 12%, color-mix(in srgb, var(--dm-light) 20%, transparent), transparent 70%),
+    color-mix(in srgb, var(--accent) 16%, transparent);
+  border: 0;
+  box-shadow: inset 0 -8px 12px -8px color-mix(in srgb, var(--accent) 48%, transparent), 0 6px 12px -8px rgb(0 0 0 / .5);
+}
+
+.dm-voice-card__play svg {
+  width: 20px;
+  height: 20px;
+}
+
+.dm-voice-card__play:disabled {
+  opacity: 0.65;
+  cursor: progress;
+}
+
+.dm-voice-card__body {
+  min-width: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.dm-voice-card__track {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 28px;
+  min-height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.dm-voice-card__wave {
+  position: absolute;
+  inset: 0;
+  gap: 1.5px;
+  overflow: hidden;
+  color: color-mix(in srgb, currentColor 45%, transparent);
+}
+
+/* Ширина пузыря зависит от экрана: столбики сжимаются, а не вылезают за край. */
+.dm-voice-card__wave .dm-voice-wave__bar {
+  flex: 0 1 3px;
+  min-width: 1.5px;
+}
+
+/* Проигранная часть — та же волна поверх, открытая слева на долю --progress. */
+.dm-voice-card__wave--played {
+  color: inherit;
+  clip-path: inset(0 calc((1 - var(--progress, 0)) * 100%) 0 0);
+}
+
+.dm-voice-card.is-placeholder .dm-voice-card__wave {
+  opacity: 0.8;
+}
+
+.dm-voice-card__meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Узкий телефон: карточка не шире, чем пузырь (85% ленты) за вычетом его полей и рамок оболочки, — иначе волна вылезает за кант. */
+@media (max-width: 390px) {
+  .dm-voice-card {
+    min-width: min(240px, calc((100vw - 2 * var(--page-gutter)) * 0.85 - 26px));
+  }
+}
+
+/* --- Кнопка микрофона --- */
+/* Свайпы влево/вверх не должны превращаться в прокрутку страницы — с первого касания. */
+.dm-chat-input .dm-send-btn:is([data-mode='voice'], [data-mode='voice-send']) {
+  touch-action: none;
+}
+
+/* Удержание: кнопка вырастает, под ней диск акцента и ореол, дышащий от громкости голоса. */
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding {
+  position: relative;
+  z-index: 2;
+  /* К зоне отмены кнопка чуть сжимается: видно, что её вот-вот «бросят». --drag — доля пути, ставит dm-voice-recorder.js. */
+  transform: scale(calc(1.5 - var(--drag, 0) * 0.3));
+}
+/* Микрофон улетел в корзину: сама кнопка появится на своём месте, когда эффект закончится. */
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-thrown {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding::before,
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding::before {
+  inset: 0;
+  z-index: -1;
+  background: var(--accent);
+}
+
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding::after {
+  inset: -6px;
+  z-index: -2;
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+  transform: scale(calc(1 + var(--voice-level, 0) * 0.55));
+}
+
+.dm-chat-input .dm-composer-bar .dm-send-btn.is-holding svg {
+  color: var(--on-accent);
+}
+
+/* Замок: правая кнопка отправляет записанное. */
+.dm-chat-input .dm-composer-bar .dm-send-btn[data-mode='voice-send'] {
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+@media (hover: hover) {
+  .dm-chat-input .dm-composer-bar .dm-send-btn[data-mode='voice-send']:hover {
+    color: var(--on-accent);
+    background: var(--accent-pressed);
+    filter: none;
+    text-shadow: none;
+  }
+}
+
+/* --- Капсула во время записи --- */
+.dm-chat-input--recording .dm-composer-bar,
+.dm-chat-input--recording .dm-composer-bar:focus-within {
+  border-color: color-mix(in srgb, var(--danger) 45%, var(--border-control));
+}
+/* Идёт запись — рамка красная целиком, без зеркального канта поверх. */
+.dm-chat-input--recording .dm-composer-bar::before {
+  content: none;
+}
+
+/* Пустое поле текста занимает ту же ячейку, что и панель, и перехватывало бы нажатия. */
+.dm-chat-input--recording .dm-composer-bar .dm-field {
+  display: none;
+}
+
+.dm-voice-panel {
+  grid-area: text;
+  align-self: center;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px 0 2px;
+  color: var(--text-primary);
+}
+
+.dm-voice-panel[hidden] {
+  display: none;
+}
+
+.dm-voice-panel__lead {
+  position: relative;
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+}
+
+.dm-voice-panel__lead > * {
+  grid-area: 1 / 1;
+}
+
+.dm-voice-panel__btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.dm-voice-panel__btn[hidden] {
+  display: none;
+}
+
+.dm-voice-panel__btn svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dm-voice-panel :is(.dm-voice-panel__btn, .dm-voice-panel__preview):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+@media (hover: hover) {
+  .dm-voice-panel__btn:hover {
+    color: var(--text-primary);
+    background: var(--surface-selected);
+  }
+}
+
+.dm-voice-panel .dm-voice-panel__delete {
+  color: var(--danger);
+}
+
+.dm-voice-panel__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--danger);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--danger) 55%, transparent);
+}
+
+.dm-voice-panel__time {
+  flex: none;
+  min-width: 34px;
+  font-size: 14px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Окно живой волны: полоса прижата вправо, старые столбики уходят за левый край. */
+.dm-voice-panel__wave {
+  flex: 1 1 auto;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+  height: 22px;
+  overflow: hidden;
+  color: var(--accent);
+}
+
+/* Полоса едет по translateX из dm-voice-recorder.js: новый столбик въезжает справа. */
+.dm-voice-panel__strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  will-change: transform;
+}
+
+/* Прослушивание на паузе: вся дорожка целиком, прослушанное закрашено поверх — как в пузыре голосового. */
+.dm-voice-panel__preview {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 26px;
+  color: color-mix(in srgb, var(--accent) 42%, transparent);
+  cursor: pointer;
+}
+
+.dm-voice-panel__preview .dm-voice-wave {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.dm-voice-panel__preview .dm-voice-panel__played {
+  color: var(--accent);
+  clip-path: inset(0 calc((1 - var(--progress, 0)) * 100%) 0 0);
+}
+
+.dm-voice-panel:not([data-view='preview']) .dm-voice-panel__preview,
+.dm-voice-panel[data-view='preview'] .dm-voice-panel__wave {
+  display: none;
+}
+
+.dm-voice-panel__slide {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 13px;
+  white-space: nowrap;
+  color: var(--text-secondary);
+  /* Дальше путь показывает сам микрофон: подсказка гаснет раньше, чем он на неё наедет. */
+  transform: translateX(calc(var(--slide, 0) * -24px));
+  opacity: calc(1 - var(--slide, 0) * 2.4);
+}
+
+.dm-voice-panel__slide svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* Удержание: в ячейке слева точка записи, корзины и паузы нет, справа подсказка про отмену.
+   Отступ справа — под увеличенным микрофоном подсказка не должна прятаться. */
+.dm-voice-panel[data-state='holding'] {
+  padding-right: 16px;
+}
+
+.dm-voice-panel[data-state='holding'] .dm-voice-panel__delete {
+  visibility: hidden;
+}
+
+.dm-voice-panel[data-state='holding'] .dm-voice-panel__pause,
+.dm-voice-panel[data-state='cancelling'] .dm-voice-panel__pause,
+.dm-voice-panel:not([data-state='paused']) .dm-voice-panel__resume,
+.dm-voice-panel:not([data-state='holding']) .dm-voice-panel__slide {
+  display: none;
+}
+
+/* Замок и пауза: в ячейке корзина. При удалении корзина остаётся, точка гаснет. */
+.dm-voice-panel:not([data-state='holding']) .dm-voice-panel__dot {
+  visibility: hidden;
+}
+
+.dm-voice-panel[data-state='cancelling'] .dm-voice-panel__delete {
+  pointer-events: none;
+}
+
+.dm-voice-panel[data-state='paused'] .dm-voice-panel__pause {
+  color: var(--accent);
+}
+
+.dm-voice-trash__lid {
+  transform-box: fill-box;
+  transform-origin: 0% 100%;
+}
+
+/* Копия микрофона, которая летит в корзину: выглядит как кнопка во время удержания. */
+.dm-voice-toss {
+  position: absolute;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--accent);
+  color: var(--on-accent);
+  pointer-events: none;
+}
+
+.dm-voice-toss svg {
+  width: 50%;
+  height: 50%;
+}
+
+.dm-voice-dust {
+  position: absolute;
+  z-index: 1;
+  margin: -1.5px 0 0 -1.5px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 4px color-mix(in srgb, var(--accent) 70%, transparent);
+  pointer-events: none;
+}
+
+/* Светлые пылинки дают облаку мерцание. */
+.dm-voice-dust.is-light {
+  background: color-mix(in srgb, var(--accent) 45%, var(--text-primary));
+}
+
+/* --- Замок над микрофоном --- */
+.dm-voice-lock {
+  position: absolute;
+  right: calc(var(--page-gutter) + 4px);
+  bottom: calc(100% + 12px);
+  z-index: 3;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  width: 40px;
+  padding: 10px 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-sm);
+  color: var(--text-secondary);
+  transform: translateY(calc(var(--lift, 0) * -14px));
+  pointer-events: none;
+}
+
+.dm-voice-lock[hidden] {
+  display: none;
+}
+
+.dm-voice-lock svg {
+  width: 22px;
+  height: 22px;
+}
+
+.dm-voice-lock .dm-voice-lock__arrow {
+  width: 18px;
+  height: 18px;
+  opacity: calc(1 - var(--lift, 0));
+}
+
+.dm-voice-lock-icon__shackle {
+  transform: translateY(calc((1 - var(--lift, 0)) * -2.5px));
+}
+
+.dm-voice-lock.is-snapped {
+  color: var(--accent);
+}
+
+.dm-voice-lock.is-snapped .dm-voice-lock-icon__shackle {
+  transform: none;
+}
+
+.dm-voice-lock.is-snapped .dm-voice-lock__arrow {
+  opacity: 0;
+}
+
+/* --- Подсказка на короткий тап --- */
+.dm-voice-tip {
+  position: absolute;
+  right: calc(var(--page-gutter) - 2px);
+  bottom: calc(100% + 10px);
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: min(300px, calc(100% - 2 * var(--page-gutter)));
+  padding: 10px 14px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  box-shadow: var(--shadow);
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(6px);
+  pointer-events: none;
+}
+
+.dm-voice-tip.is-visible {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+}
+
+/* Хвостик указывает на микрофон. */
+.dm-voice-tip::after {
+  content: '';
+  position: absolute;
+  right: 22px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+  background: var(--surface-raised);
+  transform: rotate(45deg);
+}
+
+.dm-voice-tip > svg {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  color: var(--accent);
+}
+
+.dm-voice-tip__text {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.dm-voice-tip__text strong {
+  font-weight: 600;
+}
+
+.dm-voice-tip__text span {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+@media (max-width: 360px) {
+  .dm-voice-panel__slide {
+    font-size: 12px;
+  }
+}
+
+/* --- Движение: только если пользователь его не отключил --- */
+@media (prefers-reduced-motion: no-preference) {
+  /* translate — возврат кнопки, которую не дотянули до отмены: пружина с перелётом. Пока её тянут, она идёт точно за пальцем. */
+  .dm-chat-input .dm-send-btn:is([data-mode='voice'], [data-mode='voice-send']) {
+    transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.25), translate 420ms cubic-bezier(0.3, 1.6, 0.5, 1), opacity 160ms ease;
+  }
+
+  .dm-chat-input .dm-composer-bar .dm-send-btn.is-dragged {
+    transition: transform 200ms cubic-bezier(0.2, 0.9, 0.3, 1.25);
+  }
+
+  .dm-chat-input .dm-composer-bar .dm-send-btn.is-thrown {
+    transition: none;
+  }
+
+  .dm-chat-input .dm-composer-bar .dm-send-btn.is-holding::after {
+    transition: transform 90ms linear;
+  }
+
+  .dm-voice-panel:not([hidden]) {
+    animation: dm-voice-panel-in 180ms ease-out;
+  }
+
+  .dm-voice-panel[data-state='holding'] .dm-voice-panel__dot {
+    animation: dm-voice-pulse 1s ease-in-out infinite;
+  }
+
+  .dm-voice-lock:not([hidden]) {
+    animation: dm-voice-lock-in 220ms cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  }
+
+  .dm-voice-lock .dm-voice-lock__arrow {
+    animation: dm-voice-lock-arrow 1.2s ease-in-out infinite;
+  }
+
+  .dm-voice-lock.is-snapped {
+    animation: dm-voice-lock-snap 380ms ease-out forwards;
+  }
+
+  .dm-voice-lock-icon__shackle {
+    transition: transform 120ms ease;
+  }
+
+  .dm-voice-tip {
+    transition: opacity 180ms ease, transform 180ms ease, visibility 0s linear 180ms;
+  }
+
+  .dm-voice-tip.is-visible {
+    transition: opacity 180ms ease, transform 180ms ease, visibility 0s;
+  }
+
+  .dm-voice-panel[data-state='paused'] .dm-voice-panel__preview {
+    animation: dm-voice-preview-in 220ms ease-out;
+  }
+
+  /* После записи поле ввода и кнопки капсулы проявляются, а не возникают рывком. */
+  .dm-chat-input.dm-voice-return .dm-composer-bar > :is(.dm-field, .dm-bar-icon) {
+    animation: dm-voice-return 260ms ease-out both;
+  }
+}
+
+@keyframes dm-voice-return {
+  from { opacity: 0; transform: translateY(4px); }
+}
+
+@keyframes dm-voice-preview-in {
+  from { opacity: 0; transform: scaleY(0.5); }
+}
+
+@keyframes dm-voice-pulse {
+  0%, 100% { opacity: 0.55; transform: scale(0.82); }
+  50% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes dm-voice-panel-in {
+  from { opacity: 0; transform: translateX(8px); }
+}
+
+@keyframes dm-voice-lock-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.9); }
+}
+
+@keyframes dm-voice-lock-arrow {
+  0%, 100% { translate: 0 0; }
+  50% { translate: 0 -3px; }
+}
+
+@keyframes dm-voice-lock-snap {
+  0% { transform: translateY(-14px); }
+  45% { transform: translateY(-14px) scale(1.15); opacity: 1; }
+  100% { transform: translateY(-22px) scale(0.9); opacity: 0; }
+}

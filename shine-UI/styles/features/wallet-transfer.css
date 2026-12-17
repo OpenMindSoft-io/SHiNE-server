@@ -1,0 +1,22 @@
+/* Dedicated user-to-user Solana transfer screen. No new shell or dropdown owner. */
+.wallet-transfer-screen { width: 100%; max-width: 640px; margin: 0 auto; padding: 16px 12px 40px; }
+.wallet-transfer-card { gap: 15px; padding: 19px; }
+.wallet-transfer-heading { margin: 0; font-size: 1.45rem; }
+.wallet-transfer-balances { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.wallet-transfer-balance { display: flex; flex-direction: column; gap: 7px; padding: 13px; background: var(--surface, #262a30); border: 1px solid var(--border, rgba(150,150,150,.24)); border-radius: 12px; min-width: 0; }
+.wallet-transfer-balance span { font-weight: 600; opacity: .78; }
+.wallet-transfer-balance strong { font-size: 1rem; overflow-wrap: anywhere; }
+.wallet-transfer-field { display: flex; flex-direction: column; gap: 7px; width: 100%; font-weight: 600; }
+.wallet-transfer-field input, .wallet-transfer-field select { width: 100%; min-height: 44px; box-sizing: border-box; }
+.wallet-transfer-select { cursor: pointer; }
+.wallet-transfer-selected { padding: 9px; font-weight: 600; background: var(--surface, #262a30); border-radius: 9px; }
+.wallet-transfer-notice { display: flex; align-items: flex-start; gap: 9px; line-height: 1.4; }
+.wallet-transfer-notice input { width: 18px; height: 18px; flex: 0 0 auto; margin: 2px 0 0; accent-color: var(--accent); }
+.wallet-transfer-submit { width: 100%; min-height: 46px; }
+.wallet-transfer-hint, .wallet-transfer-status { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.wallet-multi-usdt-line { display: flex; justify-content: space-between; gap: 10px; padding: 10px 0; font-size: 1.1rem; }
+.wallet-jupiter-link { display: flex; justify-content: center; text-align: center; align-items: center; min-height: 44px; text-decoration: none; }
+.wallet-jupiter-hint { margin: 0; font-size: 12px; line-height: 1.5; }
+
+.wallet-transfer-field input[readonly] { cursor: default; opacity: .82; background: var(--surface, #262a30); }
+.wallet-transfer-notice[hidden] { display: none; }

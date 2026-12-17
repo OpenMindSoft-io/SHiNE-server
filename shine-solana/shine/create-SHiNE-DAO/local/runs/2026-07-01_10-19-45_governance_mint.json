@@ -1,0 +1,14 @@
+{
+  "createdAt": "2026-07-01T06:19:45.773Z",
+  "cluster": "mainnet-beta",
+  "mint": "SHi1KQ9BdJTmzwy5aPJQs8QB4er4Ka8HaJTQcyE4gY1",
+  "issuer": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "mintAuthority": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "freezeAuthority": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "metadataUpdateAuthority": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "governanceProgramId": "GovER5Lthms3bLBqWub97yVrMmEogzX7xNjdXpPPCVZw",
+  "metadataUri": "https://arweave.net/PdupvtRhj_DTBjTLcjD7Z5GSiEcFUf01GHaYMDs6gGw",
+  "imageUrl": "https://arweave.net/rPGo-uYIFoLxMBVTGyPr5K6fuF0y9xL-8TlAaZyBJgY",
+  "txMint": "4VV1Q8VC3rayrAqDekoe8fLEtu2G4ZD4k5FQtxzR7oD3UfFEgichYBuwDXRgXpDMmEvpnDSNpdoDQmK1n8Xoefzc",
+  "txMetadata": "JqKz0LtK5hBw5R/FMI7iwMA9D+oeFssodppWtbNCA+6k+Od1JNrNXAXwY68r9bwiSsppYv+WoT8CYVh63o7NCA=="
+}

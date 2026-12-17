@@ -1,0 +1,29 @@
+[package]
+name = "shine_users"
+version = "1.0.0"
+description = "User registration smart contract"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "shine_users"
+test = true
+doctest = true
+bench = false
+
+[dependencies]
+solana-program = "2.1.21"
+anchor-lang = "=0.31.1"
+pyth-solana-receiver-sdk = "=0.6.0"
+
+[features]
+default = []
+no-entrypoint = []
+custom-heap = []
+custom-panic = []
+idl-build = ["anchor-lang/idl-build"]
+
+[[test]]
+name = "registration_vectors"
+path = "../../tests/registration_vectors.rs"

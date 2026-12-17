@@ -1,0 +1,40 @@
+/* Shared overflow-dots trigger. */
+
+/* ===== UI cleanup: main tabs, shared overflow menu and DM list (2026-08-22) ===== */
+/* Единое горизонтальное троеточие для всех overflow/menu-кнопок (как иконка more в ui-icon.js). */
+.app-overflow-dots {
+  width: 24px;
+  height: 24px;
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4.8px;
+  color: inherit;
+  pointer-events: none;
+}
+
+
+.app-overflow-dots i {
+  display: block;
+  width: 3.2px;
+  height: 3.2px;
+  flex: 0 0 3.2px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+
+/* Vertical dots only where explicitly selected (e.g. private chat actions). */
+.app-overflow-dots--vertical {
+  flex-direction: column;
+  gap: 3px;
+}
+
+/* Явный вариант для шапок, где overflow-кнопку нужно выровнять по эталонной
+ * позиции экрана «Связи». Поднимаем кнопку вместе с зоной нажатия и якорем
+ * выпадающего меню, не меняя базовый TopBar для остальных экранов. */
+.topbar-overflow-action--raised {
+  position: relative;
+  top: -2px;
+}

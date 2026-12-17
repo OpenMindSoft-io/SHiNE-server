@@ -1,0 +1,19 @@
+{
+  "createdAt": "2026-07-01T06:23:52.518Z",
+  "cluster": "mainnet-beta",
+  "realmName": "SHiNE DAO",
+  "governanceProgramId": "GovER5Lthms3bLBqWub97yVrMmEogzX7xNjdXpPPCVZw",
+  "governingMint": "SHi1KQ9BdJTmzwy5aPJQs8QB4er4Ka8HaJTQcyE4gY1",
+  "issuer": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "issuerAta": "pNjsDn7qiyxjoxRHpo2CKNHvxPcHBwHSL1NSbVaWT19",
+  "realm": "FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K",
+  "governance": "9EEcpw6JK74CqMAsQ46LUhKu7AqX274TDuaAdoDwpbBh",
+  "nativeTreasury": "AcJRevXj3Yux2ecxXromMwwxEpPBz6AN53hH6KdqWJ9A",
+  "tokenOwnerRecord": "9P4KstYKZyHwtLFcm4LkpfCLaCTyX1p4uPQWzATcpKZq",
+  "mintAuthorityBefore": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "freezeAuthorityBefore": "SHiJ58FvbJQJnPEUa5mZNVpWd1ym9CkjjPgeHYzUJmh",
+  "txRealm": "3fccVSRfRYHrMcd138eA4P3paacj936DeH6GctMXCM6aLEFvhiE29X8ATxeyNKDDrCfi8zCTxkYrvdyhXiWtY3dk",
+  "txTokenOwnerRecord": "5xEwh5EtN2QNensXo8DVktyw5BQSPHkE2kWXnM5mb9g6c3cRpzM8JRp11nT79XbQxuGVLfKQFrbzX1ZLMZG71LaV",
+  "txGovernanceTreasury": "kbWvrxLHkNWa6Xxd4VuY6WejaqdKb6W2TWo9vh2VuQoovviJ6VCcuf7rTpvyNpyiBC41koJ9kkw3JPRySM5SV67",
+  "communityTokenType": "Liquid"
+}

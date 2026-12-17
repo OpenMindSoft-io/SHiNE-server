@@ -1,0 +1,299 @@
+/*
+ * App Shell: единая геометрия и глобальные UI-слои приложения.
+ * Feature-specific стили находятся в styles/features/* и network-graph.css.
+ */
+.app-shell {
+  width: min(var(--app-viewport-width, 100vw), var(--shell-content-width, 640px));
+  height: var(--app-viewport-height, 100vh);
+  position: fixed;
+  top: var(--app-viewport-offset-top, 0px);
+  left: calc(50% + var(--app-viewport-offset-left, 0px) / 2);
+  transform: translateX(-50%);
+  --call-minimized-bar-height: 0px;
+  --topbar-height: 0px;
+  --composer-height: 0px;
+  --toolbar-height: 78px;
+  --keyboard-offset: 0px;
+  --z-shell-content: 1;
+  --z-shell-fade: 10;
+  --z-shell-chrome: 20;
+  --z-shell-status: 30;
+  background: var(--background);
+  border-left: 1px solid transparent;
+  border-right: 1px solid transparent;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+@media (min-width: 700px) {
+  .app-shell { border-color: var(--border-subtle); }
+}
+
+.screen-content {
+  position: absolute;
+  top: calc(var(--call-minimized-bar-height, 0px) + var(--topbar-height, 0px));
+  left: 0;
+  right: 0;
+  bottom: calc(var(--toolbar-height, 78px) + var(--composer-height, 0px));
+  z-index: var(--z-shell-content);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 16px 24px;
+}
+
+.app-shell--wide { --shell-content-width: 640px; }
+
+.screen-content.no-app-chrome {
+  top: var(--call-minimized-bar-height, 0px);
+  bottom: 0;
+  padding-bottom: calc(24px + env(safe-area-inset-bottom));
+}
+
+.app-shell.has-minimized-call .screen-content {
+  padding-top: var(--page-top-gap);
+}
+
+.topbar-slot,
+.composer-slot,
+.toolbar-slot {
+  z-index: var(--z-shell-chrome);
+}
+
+.topbar-slot[hidden],
+.composer-slot[hidden],
+.toolbar-slot[hidden] {
+  display: none;
+}
+
+.topbar-slot {
+  position: absolute;
+  top: var(--call-minimized-bar-height, 0px);
+  left: 0;
+  right: 0;
+  padding: 0;
+  pointer-events: none;
+}
+
+.topbar-slot > .topbar { padding-inline: 12px; }
+
+.topbar-slot > * {
+  pointer-events: auto;
+}
+
+.composer-slot {
+  position: absolute;
+  left: 50%;
+  width: 100%;
+  transform: translateX(-50%);
+  bottom: var(--toolbar-height, 78px);
+  padding: 0 12px;
+  pointer-events: none;
+}
+
+.composer-slot > * {
+  pointer-events: auto;
+}
+
+.toolbar-slot {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 0 4px env(safe-area-inset-bottom);
+  background: var(--background);
+  border-top: 1px solid var(--border-subtle);
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.connection-retry-banner {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: calc(96px + env(safe-area-inset-bottom));
+  z-index: var(--z-shell-status);
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1.2;
+  text-align: center;
+  padding: 8px 12px;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.connection-retry-banner.is-connected { border-color: var(--success); }
+.connection-retry-banner.is-connecting { color: var(--text-secondary); }
+.connection-retry-banner.is-disconnected { border-color: var(--danger); color: var(--danger); }
+.connection-retry-banner.is-updating { border-color: var(--accent); }
+
+/* Обычный scroll-container физически продолжается под прозрачным TopBar. */
+.app-shell--content-under-topbar:not(.app-shell--scroll-nested):not(.app-shell--scroll-locked) .screen-content:not(.no-app-chrome) {
+  top: var(--call-minimized-bar-height, 0px);
+  padding-top: calc(var(--topbar-height, 64px) + var(--page-top-gap));
+}
+
+/* Вложенный scroll-container (например, переписка) сам резервирует место под chrome. */
+.app-shell--scroll-nested .topbar-slot {
+  position: fixed;
+  top: var(--call-minimized-bar-height, 0px);
+  left: 0;
+  right: 0;
+  width: min(100vw, var(--shell-content-width, 640px));
+  margin: 0 auto;
+  transform: none;
+  padding: 0;
+}
+
+.app-shell--scroll-nested .screen-content {
+  top: var(--call-minimized-bar-height, 0px);
+  padding-top: 0;
+}
+
+.app-shell--content-under-bottom:not(.keyboard-open) .screen-content {
+  bottom: calc(var(--toolbar-height, 78px) + env(safe-area-inset-bottom));
+}
+
+/* Полноэкранный feature сам управляет внутренней геометрией, shell — viewport/слоями. */
+.app-shell--scroll-locked .screen-content {
+  top: var(--call-minimized-bar-height, 0px);
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  padding: 0;
+}
+
+.app-shell--scrollbar-hidden .screen-content {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.app-shell--scrollbar-hidden .screen-content::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+/* Global shell fades: один механизм, режимы различаются только профилем кривой. */
+.app-shell-fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: var(--z-shell-fade);
+  display: none;
+  pointer-events: none;
+}
+
+.app-shell--top-fade.app-shell--has-topbar .app-shell-fade--top {
+  display: block;
+  top: var(--call-minimized-bar-height, 0px);
+  height: calc(var(--topbar-height, 64px) + 48px);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 100%, transparent) 0%,
+    color-mix(in srgb, var(--background) 98%, transparent) 16%,
+    color-mix(in srgb, var(--background) 88%, transparent) 32%,
+    color-mix(in srgb, var(--background) 66%, transparent) 52%,
+    color-mix(in srgb, var(--background) 38%, transparent) 70%,
+    color-mix(in srgb, var(--background) 15%, transparent) 84%,
+    color-mix(in srgb, var(--background) 0%, transparent) 100%
+  );
+}
+
+.app-shell--bottom-fade.app-shell--bottom-fade-composer.app-shell--has-composer .app-shell-fade--bottom {
+  display: block;
+  bottom: calc(var(--toolbar-height, 78px) + env(safe-area-inset-bottom));
+  height: calc(var(--composer-height, 0px) + 52px);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 0%, transparent) 0%,
+    color-mix(in srgb, var(--background) 14%, transparent) 18%,
+    color-mix(in srgb, var(--background) 38%, transparent) 38%,
+    color-mix(in srgb, var(--background) 66%, transparent) 58%,
+    color-mix(in srgb, var(--background) 88%, transparent) 76%,
+    color-mix(in srgb, var(--background) 98%, transparent) 90%,
+    color-mix(in srgb, var(--background) 100%, transparent) 100%
+  );
+}
+
+/* Иммерсивный edge-профиль использует тот же fade-layer, но прежнюю кривую графа. */
+.app-shell--fade-edge.app-shell--top-fade.app-shell--has-topbar .app-shell-fade--top {
+  height: var(--topbar-height, 64px);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 100%, transparent) 0%,
+    color-mix(in srgb, var(--background) 100%, transparent) 32%,
+    color-mix(in srgb, var(--background) 94%, transparent) 38%,
+    color-mix(in srgb, var(--background) 72%, transparent) 46%,
+    color-mix(in srgb, var(--background) 46%, transparent) 54%,
+    color-mix(in srgb, var(--background) 22%, transparent) 61%,
+    color-mix(in srgb, var(--background) 8%, transparent) 65%,
+    color-mix(in srgb, var(--background) 0%, transparent) 68%,
+    color-mix(in srgb, var(--background) 0%, transparent) 100%
+  );
+}
+
+.app-shell--fade-edge.app-shell--bottom-fade.app-shell--bottom-fade-toolbar .app-shell-fade--bottom {
+  display: block;
+  bottom: 0;
+  height: var(--toolbar-height, 78px);
+  background: linear-gradient(
+    to bottom,
+    color-mix(in srgb, var(--background) 0%, transparent) 0%,
+    color-mix(in srgb, var(--background) 0%, transparent) 32%,
+    color-mix(in srgb, var(--background) 8%, transparent) 35%,
+    color-mix(in srgb, var(--background) 22%, transparent) 39%,
+    color-mix(in srgb, var(--background) 46%, transparent) 46%,
+    color-mix(in srgb, var(--background) 72%, transparent) 54%,
+    color-mix(in srgb, var(--background) 94%, transparent) 62%,
+    color-mix(in srgb, var(--background) 100%, transparent) 68%,
+    color-mix(in srgb, var(--background) 100%, transparent) 100%
+  );
+}
+
+/* При toolbar-anchored fade сам toolbar остаётся прозрачным над общим shell-layer. */
+.app-shell--bottom-fade-toolbar .toolbar-slot {
+  isolation: isolate;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+.app-shell--bottom-fade-toolbar .toolbar-slot > .toolbar {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  border: 0;
+  border-color: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Keyboard lifecycle остаётся частью App Shell, а не страницы чата. */
+.app-shell.keyboard-open .toolbar-slot {
+  bottom: 0;
+}
+
+.app-shell--scroll-nested.keyboard-open .composer-slot {
+  bottom: var(--keyboard-offset, 0px);
+  padding-bottom: 0;
+}
+
+
+.app-shell--scroll-nested.keyboard-open .screen-content {
+  bottom: var(--keyboard-offset, 0px);
+}
+
+@media (min-width: 900px) {
+  .app-shell {
+    top: 16px;
+    height: calc(100svh - 32px);
+    border-radius: 24px;
+  }
+}

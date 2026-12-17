@@ -1,0 +1,13 @@
+/* Jupiter beta exchange uses the same surfaces and button styles as wallet transfer. */
+.wallet-swap-beta-tag { background: rgba(237, 150, 20, .14); border: 1px solid rgba(237,150,20,.55); padding: 8px 12px; border-radius: 10px; margin: 0; font-weight: 700; }
+.wallet-swap-warning { background: var(--surface, #262a30); border: 1px solid var(--border, rgba(150,150,150,.35)); padding: 14px; border-radius: 12px; line-height: 1.55; margin: 0; white-space: pre-line; }
+.wallet-swap-quote-box { background: var(--surface, #262a30); border: 1px solid var(--border, rgba(150,150,150,.35)); border-radius: 12px; padding: 14px; }
+.wallet-swap-quote-box > div { display: flex; justify-content: space-between; gap: 12px; padding: 7px 0; }
+.wallet-swap-quote-box strong { overflow-wrap: anywhere; text-align: end; }
+.wallet-swap-quote-box p { margin: 8px 0 0; line-height: 1.45; }
+.wallet-swap-quote-button, .wallet-swap-confirm, .wallet-swap-check { width: 100%; min-height: 47px; font-weight: 700; }
+.wallet-swap-explorer { font-size: .85rem; overflow-wrap: anywhere; }
+.wallet-swap-limit { margin: -8px 0 0; font-size: .85rem; }
+.wallet-swap-consent { background: rgba(237, 150, 20, .08); padding: 10px; border-radius: 10px; }
+.wallet-jupiter-link { background: var(--surface, #262a30); border: 1px solid var(--border, rgba(150,150,150,.4)); color: inherit; font-weight: 700; cursor: pointer; }
+.wallet-jupiter-link:hover { border-color: var(--accent, #52abff); }

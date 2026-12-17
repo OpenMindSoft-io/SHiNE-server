@@ -1,0 +1,1614 @@
+/* Direct chat screen and composer/message styles. */
+
+.chat-header-icon-btn {
+  min-width: 44px;
+  width: 44px;
+  min-height: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  line-height: 1;
+}
+
+
+.chat-header-call-btn {
+  border-radius: 12px;
+}
+
+
+.chat-header-menu-btn {
+  border-radius: 12px;
+  font-size: 24px;
+}
+
+
+.chat-unread-separator {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 8px 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+
+.chat-unread-separator::before,
+.chat-unread-separator::after {
+  content: "";
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 12%, transparent), color-mix(in srgb, var(--accent) 45%, transparent), color-mix(in srgb, var(--accent) 12%, transparent));
+}
+
+
+.chat-unread-separator > span {
+  white-space: nowrap;
+}
+
+
+.bubble {
+  max-width: 76%;
+  padding: 10px 12px;
+  border-radius: 14px;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+
+.bubble-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+
+.bubble-reply-preview {
+  display: block;
+  width: 100%;
+  margin: 0 0 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  text-align: left;
+  cursor: pointer;
+}
+
+
+.bubble-reply-preview-author {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--warning);
+}
+
+
+.bubble-reply-preview-text {
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+
+.chat-external-link-url {
+  margin: 0;
+  word-break: break-word;
+  user-select: text;
+}
+
+
+.bubble-meta {
+  margin-top: 4px;
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  line-height: 1.1;
+  color: var(--text-primary);
+}
+
+
+.bubble-meta-edited {
+  margin-top: 3px;
+  justify-content: flex-end;
+  color: var(--warning);
+}
+
+
+.bubble-time {
+  letter-spacing: 0.01em;
+}
+
+
+.bubble-status {
+  min-width: 14px;
+  text-align: right;
+  color: var(--text-primary);
+}
+
+
+.bubble-status--delivered,
+.bubble-status--read {
+  color: var(--text-primary);
+  text-shadow: 0 0 6px color-mix(in srgb, var(--accent) 36%, transparent);
+}
+
+
+.bubble-status--failed {
+  color: var(--danger);
+}
+
+
+.bubble-delivery-note {
+  max-width: 280px;
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--warning);
+}
+
+
+.bubble-delivery-note--failed {
+  color: var(--danger);
+}
+
+
+.bubble.in {
+  justify-self: start;
+  background: var(--surface);
+  border-top-left-radius: 6px;
+}
+
+
+.bubble.out {
+  justify-self: end;
+  background: var(--surface);
+  border-top-right-radius: 6px;
+}
+
+
+.bubble.call-tech {
+  max-width: 90%;
+  justify-self: center;
+  border-radius: 16px;
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+  padding: 12px 14px;
+}
+
+
+.bubble-call-card {
+  display: grid;
+  min-width: min(280px, 72vw);
+}
+
+
+.bubble-call-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+
+.bubble-call-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  color: var(--text-primary);
+  flex: 0 0 auto;
+}
+
+
+.bubble-call-icon-phone {
+  font-size: 28px;
+  line-height: 1;
+  transform: translateY(-1px);
+}
+
+
+.bubble-call-icon-arrow {
+  position: absolute;
+  right: 4px;
+  bottom: 3px;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+}
+
+
+.bubble-call-icon--incoming .bubble-call-icon-arrow {
+  color: var(--text-primary);
+}
+
+
+.bubble-call-icon--outgoing .bubble-call-icon-arrow {
+  color: var(--warning);
+}
+
+
+.bubble-call-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+
+.bubble-call-line {
+  font-size: 12px;
+  line-height: 1.2;
+  margin-left: 2px;
+}
+
+
+.bubble-call-line--success {
+  color: var(--success);
+}
+
+
+.bubble-call-line--plain {
+  color: var(--text-primary);
+}
+
+
+
+
+.dm-chat-wrap {
+  gap: 12px;
+}
+
+
+.dm-chat-screen {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-height: 0;
+  min-width: 0;
+  gap: 12px;
+}
+
+
+.dm-chat-screen > .dm-chat-wrap {
+  flex: 1 1 auto;
+  box-sizing: border-box;
+  /* Прокрутка обрезает всё за своим краем: поля экрана — внутри неё, чтобы свечение и тень пузырей не срезало. */
+  width: calc(100% + 2 * var(--page-gutter));
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding-inline: var(--page-gutter);
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  /* Скроллбар скрыт, как во всём приложении (app-shell--scrollbar-hidden действует только на
+   * .screen-content, а здесь прокручивается вложенная лента). Иначе полоса стоит на 16px левее края
+   * экрана и тянется под шапку и панель ввода. */
+  scrollbar-width: none;
+}
+
+
+.dm-chat-screen > .dm-chat-wrap::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+
+.dm-chat-composer {
+  position: sticky;
+  bottom: 0;
+  z-index: 12;
+  flex: 0 0 auto;
+}
+
+
+.screen-content:has(> .dm-chat-screen) > .dm-chat-screen {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+
+.screen-content:has(> .dm-chat-screen) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 0;
+  padding-bottom: 0;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+
+.screen-content:has(> .dm-chat-screen)::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+  display: none;
+}
+
+
+.dm-messages-log {
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+
+/* Шрифт справки о шифровании. Файлы свои: приложение не обращается к сторонним серверам, когда открыт личный чат. */
+@font-face {
+  font-family: 'Source Serif 4';
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/source-serif-4-cyrillic.woff2") format('woff2');
+  unicode-range: U+0301, U+0400-045F, U+0490-0491, U+04B0-04B1, U+2116;
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-weight: 400 600;
+  font-display: swap;
+  src: url("../../assets/fonts/source-serif-4-latin.woff2") format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* Ненавязчивая справка в начале DM-ленты: не является отправленным сообщением. */
+.dm-security-notice {
+  font-family: 'Source Serif 4', Georgia, serif;
+  width: min(100%, 460px);
+  box-sizing: border-box;
+  justify-self: center;
+  margin: 24px auto 16px;
+  padding: 0 18px;
+  color: var(--text-secondary);
+  font-size: .875rem;
+  line-height: 1.55;
+  text-align: center;
+  text-wrap: pretty;
+  overflow-wrap: anywhere;
+}
+
+/* Замок в стеклянном круге, как кнопка голосового; на светящихся фонах — их оттенок (dm-background.css). */
+.dm-security-notice__icon {
+  --lock-tone: var(--accent);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 0 auto 10px;
+  border-radius: 50%;
+  background:
+    radial-gradient(90% 70% at 32% 8%, color-mix(in srgb, var(--dm-light) 30%, transparent), transparent 72%),
+    linear-gradient(165deg, color-mix(in srgb, var(--lock-tone) 40%, transparent), color-mix(in srgb, var(--lock-tone) 13%, transparent));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--lock-tone) 52%, transparent), 0 0 18px -5px color-mix(in srgb, var(--lock-tone) 66%, transparent);
+  color: color-mix(in srgb, var(--lock-tone) 34%, var(--text-primary));
+}
+.dm-security-notice__icon svg { width: 22px; height: 22px; }
+
+.dm-security-notice__title {
+  display: block;
+  margin-bottom: 12px;
+  color: var(--text-primary);
+  font-size: 1.125rem;
+  line-height: 1.35;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.dm-security-notice p strong { color: color-mix(in srgb, var(--text-secondary) 25%, var(--text-primary)); font-weight: 600; }
+
+.dm-security-notice p {
+  margin: 0;
+}
+
+.dm-security-notice p + p {
+  margin-top: 10px;
+}
+
+
+.dm-screen .bubble {
+  max-width: 78%;
+  padding: 11px 14px;
+  line-height: 1.42;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+}
+
+
+.dm-screen .bubble.in {
+  justify-self: start;
+  border-radius: 18px 18px 18px 4px;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+
+
+.dm-screen .bubble.out {
+  justify-self: end;
+  border-radius: 18px 18px 4px 18px;
+  border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  color: var(--text-primary);
+}
+
+
+.dm-edit-banner {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: color-mix(in srgb, var(--warning) 12%, transparent);
+  color: var(--text-primary);
+  box-shadow: 0 10px 22px rgba(0, 0, 0, 0.22);
+}
+
+
+.dm-edit-banner[hidden] {
+  display: none;
+}
+
+
+.dm-edit-banner__text {
+  min-width: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: pre-line;
+  overflow: hidden;
+}
+
+
+.dm-edit-banner__close {
+  min-width: 30px;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 10px;
+}
+
+
+.dm-emoji-btn__glyph {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 27px;
+  line-height: 1;
+}
+
+
+.bubble.bubble--emoji-only,
+.dm-screen .bubble.bubble--emoji-only {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: inherit;
+}
+
+
+.bubble.bubble--emoji-only.in,
+.dm-screen .bubble.bubble--emoji-only.in,
+.bubble.bubble--emoji-only.out,
+.dm-screen .bubble.bubble--emoji-only.out {
+  border: 0;
+  background: transparent;
+}
+
+
+.bubble.bubble--emoji-only .bubble-meta {
+  margin-top: 2px;
+  padding: 0 4px;
+  color: var(--text-secondary);
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.5);
+}
+
+
+.bubble-text--twemoji-only {
+  font-size: 56px;
+  line-height: 1;
+}
+
+
+.bubble-text--twemoji-only .chat-twemoji {
+  width: 1em;
+  height: 1em;
+}
+
+
+.dm-chat-input .dm-input {
+  min-height: 42px;
+  max-height: 180px;
+  width: 100%;
+  min-width: 0;
+  resize: none;
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  line-height: 1.35;
+  padding: 10px 12px;
+}
+
+
+.dm-chat-input .dm-input::-webkit-scrollbar {
+  width: 0;
+  height: 0;
+}
+.dm-input {
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  border: 1px solid transparent;
+  border-radius: 14px;
+  color: var(--text-primary);
+}
+
+
+.dm-input::placeholder {
+  color: var(--text-secondary);
+}
+
+
+.dm-send-btn {
+  background: color-mix(in srgb, var(--warning) 20%, transparent);
+  border: 1px solid transparent;
+  color: var(--warning);
+  border-radius: 14px;
+  font-weight: 700;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.3);
+}
+
+
+.dm-message-actions-popover {
+  position: fixed;
+  left: 12px;
+  top: 12px;
+  margin: 0;
+  pointer-events: auto;
+  opacity: 0;
+  transform: translateY(8px) scale(0.98);
+  transition: opacity 120ms ease, transform 120ms ease;
+  box-shadow: 0 18px 34px rgba(0, 0, 0, 0.42);
+}
+
+
+.dm-message-actions-popover.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+
+.dm-message-action-btn {
+  width: 100%;
+  min-height: 42px;
+  justify-content: flex-start;
+  padding: 0 14px;
+  border-radius: 12px;
+}
+
+
+.dm-message-action-btn--danger {
+  color: var(--text-primary);
+  border-color: color-mix(in srgb, var(--danger) 30%, transparent);
+  background: color-mix(in srgb, var(--surface) 22%, transparent);
+}
+
+
+
+
+
+
+
+
+
+
+
+
+/* Чат: в центре только компактная идентичность собеседника. */
+.chat-header-identity {
+  min-width: 0;
+  max-width: 132px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+
+.chat-header-avatar-slot {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+.chat-header-avatar.avatar,
+.chat-header-avatar.avatar-image {
+  width: 40px;
+  height: 40px;
+  min-width: 40px;
+  min-height: 40px;
+  font-size: 14px;
+  border: 0;
+  box-shadow: none;
+}
+
+
+/* Фиксированная высота, а не только min-height: при смене основных вкладок
+ * верхняя граница контента больше не меняется из-за локальной шапки страницы. */
+
+
+/* Один и тот же текстовый ритм на Контактах / Каналах / Связях /
+ * Уведомлениях / Профиле и вложенных экранах. */
+
+
+/* В списке контактов логин слева также остаётся в общей палитре шапки. */
+
+
+/* Все интерактивные элементы верхней шапки имеют одинаковую рабочую высоту. */
+
+
+
+
+
+
+/* Личный чат: аватар остаётся компактным, логин теперь равен общему 18px. */
+.chat-header-identity {
+  max-width: 176px;
+  gap: 8px;
+}
+
+
+/* Личный чат: логин остаётся строго в центральной колонке,
+ * аватар живёт отдельно в левой колонке рядом со стрелкой назад. */
+
+
+.chat-header-login {
+  min-width: 0;
+  font-family: var(--font-main);
+  font-size: 18px;
+  line-height: 22px;
+  font-weight: 700;
+  color: var(--app-topbar-gold);
+  text-shadow: 0 0 5px var(--app-topbar-blue-glow),
+    0 0 14px var(--app-topbar-blue-glow-soft);
+  display: block;
+  max-width: min(42vw, 180px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: center;
+}
+
+
+.chat-header-avatar-slot--left {
+  flex: 0 0 28px;
+  margin-left: 0;
+}
+
+
+.chat-header-connections-btn,
+.chat-header-avatar-btn {
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+
+
+.chat-header-connections-btn:active,
+.chat-header-connections-btn:focus,
+.chat-header-connections-btn:focus-visible,
+.chat-header-avatar-btn:active,
+.chat-header-avatar-btn:focus,
+.chat-header-avatar-btn:focus-visible {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  transform: none;
+}
+@media (hover: hover) {
+  .chat-header-connections-btn:hover,
+  .chat-header-avatar-btn:hover {
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    transform: none;
+  }
+}
+
+
+.chat-header-connections-btn {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+
+.chat-header-connections-btn:focus-visible {
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 28%, transparent);
+}
+@media (hover: hover) {
+  .chat-header-connections-btn:hover {
+    border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 16%, transparent), 0 0 16px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+}
+
+
+.chat-header-connections-logo {
+  width: 24px;
+  height: 24px;
+  object-fit: contain;
+  display: block;
+}
+
+
+.chat-header-avatar-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+
+.chat-header-avatar-btn .chat-header-avatar-slot {
+  display: inline-flex;
+}
+
+
+/* Пузырям сообщений не нужна отдельная обводка: направление читается по фону и геометрии. */
+.dm-chat-screen .bubble,
+.dm-chat-screen .bubble.in,
+.dm-chat-screen .bubble.out,
+.dm-chat-screen .bubble.call-tech {
+  border: 0;
+}
+
+
+.dm-chat-screen .bubble-reply-preview {
+  border: 0;
+}
+
+
+/* Нижняя панель чата повторяет бело-голубую цветовую роль верхнего toolbar вместо золота. */
+
+
+.dm-chat-input .dm-input {
+  border-color: var(--border-subtle);
+  color: var(--app-topbar-gold);
+  text-shadow:
+    0 0 4px color-mix(in srgb, var(--accent) 34%, transparent),
+    0 0 10px color-mix(in srgb, var(--accent) 16%, transparent);
+  caret-color: var(--app-topbar-gold);
+}
+
+
+.dm-chat-input .dm-input:focus {
+  border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+
+.dm-chat-input .dm-input::placeholder {
+  color: var(--text-secondary);
+  text-shadow: none;
+}
+
+
+.dm-chat-input .dm-emoji-btn,
+.dm-chat-input .dm-send-btn,
+.dm-chat-input .dm-edit-banner__close {
+  color: var(--app-topbar-gold);
+  text-shadow:
+    0 0 5px var(--app-topbar-blue-glow),
+    0 0 12px var(--app-topbar-blue-glow-soft);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 42%, transparent));
+}
+
+
+.dm-chat-input .dm-send-btn {
+  border-color: var(--border-subtle);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  box-shadow: none;
+}
+
+
+.dm-chat-input .dm-edit-banner {
+  border-color: color-mix(in srgb, var(--accent) 18%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--app-topbar-gold);
+}
+
+
+.dm-chat-input .emoji-picker-tab.is-active {
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+
+
+
+
+
+/* Composer должен быть продолжением основного фона: без верхнего разделителя
+ * и без отдельной затемнённой/стеклянной подложки. */
+
+
+
+/* ===== Feature geometry around the centralized App Shell ===== */
+/* DM: shell рисует global fade, а внутренний scroll-container только резервирует
+ * место под TopBar/Composer, не реализуя собственное глобальное затухание. */
+.app-shell--scroll-nested .dm-chat-screen > .dm-chat-wrap {
+  box-sizing: border-box;
+  padding-top: calc(var(--topbar-height, 64px) + 12px);
+  padding-bottom: calc(var(--composer-height, 0px) + 52px);
+  /* scrollIntoView учитывает шапку и панель ввода, а не прячет сообщение под ними. */
+  scroll-padding-top: calc(var(--topbar-height, 64px) + 12px);
+  scroll-padding-bottom: calc(var(--composer-height, 0px) + 12px);
+}
+
+
+/* Один визуальный язык для меню профиля, чатов и каналов. */
+.dm-message-action-btn {
+  width: 100%;
+  min-height: 42px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+}
+.dm-message-action-btn:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+}
+@media (hover: hover) {
+  .dm-message-action-btn:hover {
+    outline: none;
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+}
+.dm-message-action-btn--danger {
+  color: var(--text-primary);
+  background: transparent;
+}
+
+
+.dm-message-actions-menu {
+  min-width: 196px;
+  padding: 6px;
+  gap: 2px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 16px;
+  background: linear-gradient(155deg, var(--surface), var(--surface));
+  box-shadow: 0 18px 42px rgba(0, 0, 0, 0.48),
+    0 0 24px color-mix(in srgb, var(--accent) 10%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--text-primary) 6%, transparent);
+  backdrop-filter: blur(20px) saturate(125%);
+  -webkit-backdrop-filter: blur(20px) saturate(125%);
+  width: min(78vw, 240px);
+}
+
+
+.chat-header-login-btn {
+  padding: 4px 7px;
+  min-height: 34px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+}
+
+
+/* Поле сообщения занимает почти всю ширину; действия прижаты к правому краю. */
+
+
+/* Нижняя панель чата — поверхность с линией сверху, как у канала и обсуждения */
+.dm-chat-input {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: end;
+  position: relative;
+  z-index: 10;
+  margin-inline: calc(-1 * var(--page-gutter));
+  padding: 9px var(--page-gutter) calc(11px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface);
+  gap: 6px;
+}
+
+
+
+
+
+/* DM peer identity: one large invisible button fills the area between Back and Call. */
+
+
+
+
+/* Шапка чата — общая «визитка» (topbar.css .topbar-identity). У аватара стеклянный ободок на 119%,
+ * поэтому ни кнопка, ни слот аватара не обрезают содержимое; текст обрезается сам. */
+.chat-header-peer-btn { width: 100%; overflow: visible; }
+.chat-header-peer-btn .chat-header-avatar-slot { width: 36px; height: 36px; min-width: 36px; flex: 0 0 36px; overflow: visible; }
+.chat-header-peer-btn .chat-header-avatar-slot .avatar.chat-header-avatar { width: 36px; height: 36px; min-width: 36px; min-height: 36px; overflow: visible; }
+.chat-header-peer-text { flex: 1 1 auto; overflow: hidden; }
+
+/* Shell state + Chat-owned composer adjustment (moved out of app-shell.css). */
+.app-shell--scroll-nested.keyboard-open .composer-slot .dm-chat-input {
+  padding-bottom: 6px;
+}
+
+
+/* Composer icon actions own their white/blue interaction surface. */
+.dm-chat-input :is(.dm-emoji-btn, .dm-send-btn, .dm-edit-banner__close),
+.dm-chat-input :is(.dm-emoji-btn, .dm-send-btn, .dm-edit-banner__close):focus {
+  color: var(--text-primary);
+  text-shadow: 0 0 5px color-mix(in srgb, var(--accent) 72%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 34%, transparent);
+  filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 46%, transparent));
+}
+@media (hover: hover) {
+  .dm-chat-input :is(.dm-emoji-btn, .dm-send-btn, .dm-edit-banner__close):hover {
+    color: var(--text-primary);
+    text-shadow: 0 0 5px color-mix(in srgb, var(--accent) 72%, transparent), 0 0 12px color-mix(in srgb, var(--accent) 34%, transparent);
+    filter: drop-shadow(0 0 4px color-mix(in srgb, var(--accent) 46%, transparent));
+  }
+}
+
+/* ===== Зашифрованные вложения в личных сообщениях ===== */
+.dm-file-btn {
+  position: absolute;
+  right: 45px;
+  bottom: 52px;
+  z-index: 6;
+  min-width: 43px;
+  width: 43px;
+  height: 43px;
+  padding: 0;
+  border-radius: 14px;
+  font-size: 21px;
+  line-height: 1;
+  background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--accent) 28%, transparent);
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.3), inset 0 1px 0 color-mix(in srgb, var(--text-primary) 8%, transparent);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dm-file-btn[hidden] {
+  display: none;
+}
+
+.dm-file-btn:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+
+.dm-file-card {
+  min-width: min(250px, 68vw);
+  max-width: min(330px, 76vw);
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) 36px;
+  align-items: center;
+  gap: 10px;
+}
+
+.dm-file-card__icon {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.dm-file-card__icon svg { width: 22px; height: 22px; }
+
+.dm-file-card__copy {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.dm-file-card__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.dm-file-card__meta {
+  font-size: var(--text-xs);
+  color: var(--text-secondary);
+}
+
+/* Круглая кнопка «Скачать»: стрелка, во время загрузки – спиннер и проценты. */
+.dm-file-card__download {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: background-color var(--duration-fast) ease;
+}
+
+.dm-file-card__download svg { width: 19px; height: 19px; }
+.dm-file-card__download:active { background: color-mix(in srgb, var(--accent) 26%, transparent); }
+@media (hover: hover) { .dm-file-card__download:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); } }
+.dm-file-card__download:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+.dm-file-card__download:disabled { cursor: progress; }
+
+
+/* ===== DM file transfer v2 + voice notes ===== */
+.dm-attachment-stack {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.dm-send-icon-btn svg {
+  width: 22px;
+  height: 22px;
+  display: block;
+  margin: auto;
+}
+
+.dm-send-busy-dot {
+  display: inline-grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  font-size: 20px;
+  line-height: 1;
+}
+
+.dm-attachment-expiry {
+  margin-top: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1.3;
+}
+.dm-file-queue {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px 2px;
+}
+.dm-file-queue[hidden] { display: none; }
+.dm-file-queue__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 100%;
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 5px 8px;
+  background: var(--surface-selected);
+  font-size: 12px;
+}
+.dm-file-queue__chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dm-file-queue__chip button { border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+
+/* Пересылка DM: выбор чата и подтверждение остаются внутри одного feature-owned modal. */
+.dm-forward-modal {
+  align-items: center;
+  padding: 18px;
+}
+
+.dm-forward-card {
+  width: min(92vw, 430px);
+  max-height: min(78vh, 680px);
+  overflow: hidden;
+  gap: 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent);
+  border-radius: 24px;
+  background: linear-gradient(155deg, var(--surface), var(--surface));
+  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.52), 0 0 34px color-mix(in srgb, var(--accent) 12%, transparent);
+  backdrop-filter: blur(24px) saturate(130%);
+  -webkit-backdrop-filter: blur(24px) saturate(130%);
+}
+
+.dm-forward-head,
+.dm-forward-confirm-peer {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dm-forward-head {
+  justify-content: space-between;
+}
+
+.dm-forward-close {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  font-size: 25px;
+  line-height: 1;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 5%, transparent);
+}
+
+.dm-forward-preview {
+  padding: 11px 13px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 14px;
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 4%, transparent);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-forward-preview--confirm {
+  white-space: normal;
+  max-height: 128px;
+  overflow: auto;
+}
+
+.dm-forward-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 120px;
+  max-height: min(54vh, 460px);
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.dm-forward-chat-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 11px;
+  min-height: 62px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 15px;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+}
+
+.dm-forward-chat-row:focus-visible {
+  outline: none;
+  background: color-mix(in srgb, var(--accent) 11%, transparent);
+}
+@media (hover: hover) {
+  .dm-forward-chat-row:hover {
+    outline: none;
+    background: color-mix(in srgb, var(--accent) 11%, transparent);
+  }
+}
+
+.dm-forward-chat-copy {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.dm-forward-chat-copy strong,
+.dm-forward-chat-copy span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dm-forward-chat-arrow {
+  font-size: 28px;
+  color: var(--accent);
+}
+
+.dm-forward-loading {
+  padding: 20px 8px;
+  text-align: center;
+}
+
+.dm-forward-confirm-peer {
+  padding: 12px;
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.dm-forward-confirm-actions {
+  margin-top: 2px;
+}
+
+
+/* Объём: мягкий блик сверху, отсвет снизу, зеркальный кант по контуру и тень. Общий материал пузырей, поля ввода и
+ * кнопки голосового (dm-voice.css); цвета — из токенов темы, поэтому работает и со своей палитрой. Готовые цвета, а не
+ * calc() внутри color-mix(): где его не понимают, сбросился бы весь фон пузыря. */
+.dm-chat-screen,
+.dm-chat-input {
+  --dm-light: var(--text-primary);
+  --dm-sheen: color-mix(in srgb, var(--dm-light) 10%, transparent);
+  --dm-sheen-soft: color-mix(in srgb, var(--dm-light) 5%, transparent);
+  --dm-glow: color-mix(in srgb, var(--accent) 17%, transparent);
+  --dm-rim: conic-gradient(from 215deg,
+    color-mix(in srgb, var(--dm-light) 15%, transparent),
+    color-mix(in srgb, var(--dm-light) 32%, transparent) 12%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 25%,
+    color-mix(in srgb, var(--dm-light) 42%, transparent) 45%,
+    color-mix(in srgb, var(--accent) 20%, transparent) 58%,
+    color-mix(in srgb, var(--accent) 60%, var(--dm-light)) 76%,
+    color-mix(in srgb, var(--accent) 18%, transparent) 90%,
+    color-mix(in srgb, var(--dm-light) 15%, transparent));
+  --dm-inner: inset 0 8px 14px -14px color-mix(in srgb, var(--dm-light) 26%, transparent), inset 0 -12px 20px -18px color-mix(in srgb, var(--accent) 48%, transparent);
+  --dm-drop: 0 10px 22px -14px rgb(0 0 0 / .75);
+}
+:root[data-theme='light'] :is(.dm-chat-screen, .dm-chat-input) {
+  --dm-light: var(--surface);
+  --dm-sheen: color-mix(in srgb, var(--dm-light) 75%, transparent);
+  --dm-sheen-soft: color-mix(in srgb, var(--dm-light) 38%, transparent);
+  --dm-glow: color-mix(in srgb, var(--accent) 14%, transparent);
+  --dm-rim: conic-gradient(from 215deg,
+    color-mix(in srgb, var(--accent) 16%, var(--dm-light)),
+    var(--dm-light) 12%,
+    color-mix(in srgb, var(--accent) 24%, transparent) 25%,
+    var(--dm-light) 45%,
+    color-mix(in srgb, var(--accent) 22%, transparent) 58%,
+    color-mix(in srgb, var(--accent) 52%, transparent) 76%,
+    color-mix(in srgb, var(--accent) 20%, transparent) 90%,
+    color-mix(in srgb, var(--accent) 16%, var(--dm-light)));
+  --dm-drop: 0 10px 22px -14px rgb(50 40 100 / .38);
+}
+.dm-chat-screen .bubble:not(.bubble--emoji-only)::before,
+.dm-chat-input .dm-composer-bar::before,
+.dm-voice-card__play::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--dm-rim);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  mask-composite: exclude;
+  pointer-events: none;
+}
+
+.dm-chat-screen .bubble {
+  position: relative;
+  min-width: 0;
+  max-width: min(85%, 34rem);
+  padding: 10px 12px 7px;
+  border-radius: 20px;
+  color: var(--text-primary);
+  font-size: .9375rem;
+  line-height: 1.375rem;
+  box-shadow: var(--dm-inner), var(--dm-drop);
+  overflow-wrap: anywhere;
+}
+.dm-chat-screen .bubble-reply-preview { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.dm-chat-screen .bubble-reply-preview-author,
+.dm-chat-screen .bubble-reply-preview-text { min-width: 0; overflow-wrap: anywhere; }
+.dm-chat-screen .bubble.in { --dm-fill: var(--surface); border-bottom-left-radius: 6px; }
+.dm-chat-screen .bubble.out { --dm-fill: var(--bubble-out); border-bottom-right-radius: 6px; }
+.dm-chat-screen :is(.bubble.in, .bubble.out) {
+  background:
+    var(--dm-flash, none),
+    radial-gradient(85% 70% at 74% 112%, var(--dm-glow) 0%, transparent 62%),
+    radial-gradient(75% 95% at 4% -18%, var(--dm-sheen) 0%, transparent 64%),
+    radial-gradient(60% 60% at 96% -6%, var(--dm-sheen-soft) 0%, transparent 70%),
+    var(--dm-fill);
+}
+/* Время и статус — в конце последней строки (эксперимент V4, принят); не влезают — переносятся */
+.dm-chat-screen .bubble-text { display: inline; }
+.dm-chat-screen .bubble-meta { float: right; margin: 5px 0 0 10px; display: inline-flex; align-items: center; gap: 4px; font-size: .6875rem; line-height: 1rem; color: color-mix(in srgb, var(--text-secondary) 70%, var(--text-primary)); }
+.dm-chat-screen .bubble::after { content: ''; display: table; clear: both; }
+.dm-chat-screen .bubble-status { display: inline-flex; min-width: 0; color: inherit; text-shadow: none; }
+.dm-chat-screen .bubble-status svg { width: 16px; height: 16px; }
+.dm-chat-screen .bubble-status--read { color: var(--action); }
+.dm-chat-screen .bubble-status--failed { color: var(--danger); }
+.dm-chat-screen .bubble-delivery-note { clear: both; }
+/* Срок вложения и время — в одной строке; не влезают — время переносится под срок. */
+.dm-chat-screen .dm-attachment-expiry { float: left; line-height: 1rem; }
+.dm-chat-screen .dm-attachment-expiry ~ .bubble-meta { margin-top: 6px; }
+.dm-chat-screen .dm-attachment-expiry ~ .bubble-reply-preview { clear: both; }
+
+.dm-day-separator { display: flex; justify-content: center; margin: 8px 0; }
+.dm-day-separator span { padding: 3px 10px; border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
+
+.dm-chat-input .dm-input {
+  min-height: var(--control-height);
+  border: 1px solid var(--border-control);
+  border-radius: 22px;
+  color: var(--text-primary);
+  background: var(--surface-raised);
+  text-shadow: none;
+  caret-color: var(--accent);
+  font-size: 1rem;
+}
+.dm-chat-input .dm-input:focus { border-color: var(--accent); box-shadow: none; }
+.dm-chat-input .dm-input::placeholder { color: color-mix(in srgb, var(--text-secondary) 62%, var(--surface)); }
+.dm-chat-input .dm-emoji-btn,
+.dm-chat-input .dm-edit-banner__close { color: var(--text-secondary); text-shadow: none; filter: none; }
+.dm-chat-input .dm-send-btn {
+  color: var(--on-accent);
+  background: var(--accent);
+  border: 0;
+  text-shadow: none;
+  filter: none;
+}
+.dm-chat-input .dm-edit-banner { color: var(--text-primary); }
+.composer-slot:has(> .dm-chat-input) { padding-inline: var(--page-gutter); }
+
+.dm-chat-input .dm-send-btn { width: 44px; min-width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%; }
+
+/* ===== Поле сообщения (как в Telegram) =====
+ * Поле-«таблетка» растёт плавно по строкам, смайлик внутри поля справа внизу,
+ * «Отправить» – круг 44 px, выровнен по низу поля. Раскладка не перестраивается при переносе строк. */
+.dm-field { position: relative; min-width: 0; display: grid; align-self: end; }
+.dm-chat-input .dm-field .dm-input {
+  min-height: 44px;
+  padding: 11px 48px 11px 16px;
+  border-radius: 22px;
+  line-height: 20px;
+  transition: height 140ms ease-out, border-color var(--duration-fast) ease;
+}
+.dm-chat-input .dm-field .dm-input-measure {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+.dm-chat-input .dm-field .dm-emoji-btn {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  width: 36px;
+  min-width: 36px;
+  height: 36px;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  line-height: 1;
+}
+.dm-chat-input .dm-field .dm-emoji-btn__glyph { font-size: 23px; }
+.dm-chat-input .dm-field .dm-emoji-btn:active { background: var(--surface-selected); }
+@media (hover: hover) { .dm-chat-input .dm-field .dm-emoji-btn:hover { background: var(--surface-selected); } }
+.dm-chat-input .dm-actions-col { display: flex; align-items: flex-end; gap: 6px; }
+.dm-chat-input .dm-send-btn svg { width: 24px; height: 24px; }
+.dm-chat-input .dm-send-btn[data-mode='send'] svg { transform: translateX(-1px) rotate(0deg); }
+@media (prefers-reduced-motion: reduce) { .dm-chat-input .dm-field .dm-input { transition: none; } }
+
+
+/* ===== Строка ввода чата – как строка ответа в обсуждениях (.thread-reply-bar) =====
+ * Одна «таблетка»: вложение · текст · смайлик · отправка/микрофон. Значки стоят сбоку от текста
+ * и прижаты к низу, поэтому при длинном сообщении поле растёт, а значки не наезжают на текст. */
+.dm-chat-input { grid-template-columns: minmax(0, 1fr); }
+.dm-chat-input .dm-composer-bar {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'media text emoji send';
+  align-items: end;
+  column-gap: 2px;
+  min-width: 0;
+  position: relative;
+  min-height: 48px;
+  padding: 1px 3px 1px 4px;
+  border: 1px solid color-mix(in srgb, var(--border-control) 72%, transparent);
+  border-radius: 24px;
+  background:
+    radial-gradient(45% 120% at 48% -60%, color-mix(in srgb, var(--accent) 30%, transparent), transparent 72%),
+    radial-gradient(50% 110% at 78% 165%, color-mix(in srgb, var(--accent) 24%, transparent), transparent 72%),
+    var(--dm-fill, var(--surface));
+  box-shadow: var(--dm-inner), var(--dm-drop);
+  transition: border-color var(--duration-fast) ease;
+}
+/* Кант лежит на рамке поля, а не внутри неё; в фокусе остаётся только рамка акцентом. */
+.dm-chat-input .dm-composer-bar::before { inset: -1px; }
+.dm-chat-input .dm-composer-bar:focus-within::before { content: none; }
+.dm-chat-input .dm-composer-bar:focus-within { border-color: var(--accent); }
+.dm-chat-input .dm-composer-bar .dm-field { grid-area: text; min-width: 0; align-self: stretch; display: grid; align-items: end; }
+.dm-chat-input .dm-composer-bar .dm-media-btn { grid-area: media; }
+.dm-chat-input .dm-composer-bar .dm-camera-btn { grid-area: camera; }
+.dm-chat-input .dm-composer-bar .dm-file-btn { grid-area: file; }
+/* В покое в капсуле только «фото»; камера и скрепка появляются в нижнем ряду при вводе. */
+.dm-chat-input:not(.dm-chat-input--expanded) .dm-composer-bar :is(.dm-camera-btn, .dm-file-btn) { display: none; }
+.dm-chat-input .dm-composer-bar .dm-emoji-btn { grid-area: emoji; }
+.dm-chat-input .dm-composer-bar .dm-send-btn { grid-area: send; }
+/* Ввод: текст на всю ширину капсулы, все кнопки – отдельным рядом под ним. */
+.dm-chat-input.dm-chat-input--expanded .dm-composer-bar {
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
+  grid-template-areas: 'text text text text text text' 'media camera file . emoji send';
+  padding-top: 2px;
+}
+.dm-chat-input.dm-chat-input--expanded .dm-composer-bar .dm-field .dm-input { padding-inline: 10px; padding-bottom: 4px; }
+.dm-chat-input .dm-composer-bar .dm-bar-icon.is-busy { opacity: .5; cursor: progress; }
+.dm-chat-input .dm-composer-bar .dm-field .dm-input {
+  min-height: 44px;
+  padding: 12px 6px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-primary);
+  text-shadow: none;
+  caret-color: var(--accent);
+  line-height: 20px;
+}
+.dm-chat-input .dm-composer-bar .dm-field .dm-input:focus { border: 0; box-shadow: none; }
+.dm-chat-input .dm-composer-bar :is(.dm-bar-icon, .dm-send-btn) {
+  position: static;
+  flex: 0 0 40px;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-width: 40px;
+  height: 40px;
+  min-height: 40px;
+  margin-bottom: 2px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow: none;
+  color: var(--text-secondary);
+  text-shadow: none;
+  filter: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  cursor: pointer;
+}
+.dm-chat-input .dm-composer-bar :is(.dm-bar-icon, .dm-send-btn)[hidden] { display: none; }
+.dm-chat-input .dm-composer-bar :is(.dm-bar-icon, .dm-send-btn) svg { width: 22px; height: 22px; transform: none; }
+@media (hover: hover) {
+  .dm-chat-input .dm-composer-bar :is(.dm-bar-icon, .dm-send-btn[data-mode='voice']):hover {
+    color: var(--text-primary);
+    background: var(--surface-selected);
+    text-shadow: none;
+    filter: none;
+  }
+}
+.dm-chat-input .dm-composer-bar .dm-send-btn[data-mode='send'] { color: var(--on-accent); background: var(--accent); }
+@media (hover: hover) { .dm-chat-input .dm-composer-bar .dm-send-btn[data-mode='send']:hover { color: var(--on-accent); background: var(--accent-pressed); filter: none; text-shadow: none; } }
+.dm-chat-input .dm-composer-bar :is(.dm-bar-icon, .dm-send-btn):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+
+
+/* ===== Нижняя панель ввода – одна для чатов, обсуждений и каналов =====
+ * Капсула с равным отступом 6px со всех сторон. Под панелью – нижняя навигация, поэтому
+ * safe-area снизу не нужна (с ней на iPhone отступ снизу был ~45px против 6px по бокам). */
+.composer-slot > :is(.dm-chat-input, .channel-composer) {
+  margin: 0 -12px;
+  padding: 6px;
+  border-top: 1px solid var(--border-subtle);
+  background: var(--surface);
+}
+.app-shell:has(> .toolbar-slot[hidden]):not(.keyboard-open) .composer-slot > :is(.dm-chat-input, .channel-composer) {
+  padding-bottom: calc(6px + env(safe-area-inset-bottom));
+}
+
+
+/* ===== Шапка чата: видеозвонок рядом с трубкой, значок «без звука» у имени ===== */
+.chat-header-video-btn { border-radius: 12px; }
+.chat-header-muted { display: inline-flex; vertical-align: -2px; margin-left: 5px; color: var(--text-secondary); }
+.chat-header-muted svg { width: 15px; height: 15px; }
+
+
+/* ===== Поиск по переписке: строка поиска вместо шапки ===== */
+/* Сама строка поиска – общая (createSearchTopBar, styles/components/topbar.css). */
+
+/* Найденные сообщения: текущее выделено рамкой, совпадения в тексте – маркером. */
+.dm-messages-log .bubble.is-search-current { box-shadow: 0 0 0 2px var(--accent); }
+.dm-search-mark { padding: 0 1px; border-radius: 3px; color: inherit; background: color-mix(in srgb, var(--warning) 45%, transparent); }
+.bubble.is-search-current .dm-search-mark { background: color-mix(in srgb, var(--warning) 80%, transparent); color: #1b1608; }
+
+/* Плашка дня открывает календарь «перейти к дате». */
+.dm-day-separator span { cursor: pointer; }
+
+
+/* ===== Календарь «перейти к дате» ===== */
+.dm-date-jump { width: min(100%, 400px); gap: 10px; }
+.dm-date-jump > * { width: 100%; max-width: 360px; margin-inline: auto; }
+.dm-date-jump__head { display: grid; grid-template-columns: 44px 1fr 44px; align-items: center; }
+.dm-date-jump__title { margin: 0; text-align: center; font-size: 1.0625rem; }
+.dm-date-jump__nav { width: 44px; height: 44px; }
+.dm-date-jump__nav svg { width: 20px; height: 20px; }
+.dm-date-jump__grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.dm-date-jump__weekday { padding: 2px 0 4px; text-align: center; color: var(--text-secondary); font-size: var(--text-xs); }
+.dm-date-jump__day {
+  aspect-ratio: 1;
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  opacity: .45;
+  font: inherit;
+  font-size: .9375rem;
+}
+.dm-date-jump__day.has-messages { opacity: 1; color: var(--text-primary); font-weight: 600; background: var(--accent-soft); cursor: pointer; }
+@media (hover: hover) { .dm-date-jump__day.has-messages:hover { background: var(--surface-selected); } }
+.dm-date-jump__day.has-messages:active { background: var(--accent); color: var(--on-accent); }
+.dm-date-jump__day:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
+.dm-date-jump__day.is-today { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.dm-date-jump__note { margin: 0; font-size: var(--text-xs); }
+
+
+/* ===== «Медиа и файлы» ===== */
+.chat-media-peer { margin: 0; }
+.chat-media-status { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: var(--text-sm); }
+.chat-media-status.is-error { color: var(--danger); }
+.chat-media-status[hidden] { display: none; }
+.chat-media-month { margin: 6px 0 0; color: var(--text-secondary); font-size: var(--text-sm); font-weight: 600; }
+.chat-media-body { gap: 8px; }
+.chat-media-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; margin: 0 -12px; }
+.chat-media-tile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  background: var(--surface-selected);
+  cursor: pointer;
+}
+.chat-media-tile.is-loading { animation: chat-media-pulse 1.2s ease-in-out infinite alternate; }
+.chat-media-tile.is-failed { opacity: .5; }
+.chat-media-tile__media { display: block; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.chat-media-tile__badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 8px;
+  color: #fff;
+  background: rgb(0 0 0 / 55%);
+}
+.chat-media-tile__badge svg { width: 16px; height: 16px; }
+.chat-media-tile:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+@keyframes chat-media-pulse { from { opacity: .55; } to { opacity: 1; } }
+.chat-media-files { gap: 10px; }
+.chat-media-file { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface); }
+.chat-media-file .dm-file-card { min-width: 0; max-width: none; }
+.chat-media-file__meta { padding-left: 50px; font-size: var(--text-xs); }

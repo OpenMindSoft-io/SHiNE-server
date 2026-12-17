@@ -1,0 +1,290 @@
+/* «Связи»: раскладка экрана – карта или список на всю высоту между шапкой и нижним меню,
+ * поверх – чипы фильтров, переключатель «Списком / На карте», состояния. Стили самой карты,
+ * карточки человека и масштаба – в styles/network-graph.css. */
+
+.network-screen {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  background: radial-gradient(ellipse at 50% 45%, color-mix(in srgb, var(--rel-shining) 7%, transparent), transparent 70%);
+}
+
+.network-version-switcher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.network-version-switcher select {
+  max-width: 98px;
+  padding: 3px 4px;
+  border: 1px solid var(--border-control);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: inherit;
+  font-weight: 700;
+}
+
+.network-screen[data-view='list'] {
+  background: var(--background);
+}
+
+.network-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.network-board--full {
+  position: absolute;
+  inset: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+
+.network-board--full[hidden] {
+  display: none;
+}
+
+/* Фильтры – тот же переключатель, что в чатах, под шапкой, поверх карты и над списком. */
+.net-filters {
+  position: absolute;
+  top: var(--topbar-height, 64px);
+  left: 0;
+  right: 0;
+  z-index: 11;
+  padding: var(--app-primary-tabs-top-gap, 14px) var(--page-gutter) 0;
+  pointer-events: none;
+}
+
+.net-filters__tabs {
+  pointer-events: auto;
+}
+
+/* В списке строки уезжают под фильтры – подложка до самой шапки. */
+.network-screen[data-view='list'] .net-filters {
+  padding-bottom: var(--space-2);
+  background: var(--background);
+  pointer-events: auto;
+}
+
+/* «Ещё ▾»: выбранный фильтр из меню показывается здесь же; точка – включены друзья друзей. */
+.net-filters__more {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+}
+
+.net-filters__more-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.net-filters__more svg {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+}
+
+.net-filters__more.has-dot::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+/* Список: свой скролл (страница «Связей» не прокручивается), отступы сверху и снизу
+ * под чипы и нижнее меню задаёт JS. */
+.net-list {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-inline: var(--page-gutter);
+  scrollbar-width: none;
+}
+
+.net-list::-webkit-scrollbar {
+  display: none;
+}
+
+.net-list[hidden] {
+  display: none;
+}
+
+/* Загрузка, ошибка, «пока нет связей» – по центру свободной части экрана. */
+.net-overlay {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 32%;
+  z-index: 10;
+  display: flex;
+  justify-content: center;
+  padding-inline: var(--page-gutter);
+  pointer-events: none;
+}
+
+.net-overlay > * {
+  pointer-events: auto;
+}
+
+.net-overlay--below-center {
+  top: 56%;
+}
+
+.network-screen.is-blank .net-filters,
+.network-screen.is-blank .net-zoom,
+.network-screen.is-blank .net-mode-pill {
+  display: none;
+}
+
+.net-overlay .state-message {
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--background) 88%, transparent);
+}
+
+.net-overlay[hidden],
+.net-busy[hidden] {
+  display: none;
+}
+
+/* Подгрузка поверх уже показанной карты: маленький кружок, появляется с задержкой. */
+.net-busy {
+  position: absolute;
+  top: calc(var(--topbar-height, 64px) + 64px);
+  left: 50%;
+  z-index: 12;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+  opacity: 0;
+  animation: loading-state-in 160ms ease 300ms forwards;
+  pointer-events: none;
+}
+
+/* Сбор знакомств или подписок: кружок вытягивается в плашку «Узнаю знакомства · 37 из 233». */
+.net-busy__text:empty {
+  display: none;
+}
+
+.net-busy--text {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  height: 36px;
+  margin-left: 0;
+  padding: 0 14px 0 10px;
+  transform: translateX(-50%);
+  border-radius: var(--radius-pill);
+  white-space: nowrap;
+}
+
+.net-busy__text {
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Разделы списка по компаниям и интересам – с цветной точкой, как на карте. */
+.net-list-section {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* «Списком / На карте» – внизу по центру, над нижним меню (bottom задаёт JS). */
+.net-mode-pill {
+  position: absolute;
+  left: 50%;
+  z-index: 12;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 18px 0 14px;
+  transform: translateX(-50%);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--text-sm);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+
+.net-mode-pill svg {
+  width: 18px;
+  height: 18px;
+  color: var(--accent);
+}
+
+@media (hover: hover) {
+  .net-mode-pill:hover {
+    background: var(--surface-raised);
+  }
+}
+
+.net-mode-pill:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+.net-mode-pill:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.net-mode-pill[hidden] {
+  display: none;
+}
+
+.net-row-menu-anchor {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+}
+
+/* V4: два Canvas поверх статичного фона. Старый анимированный ::before
+ * принадлежит DOM-движку V1/V3 и не должен работать на Canvas-странице. */
+.network-explorer--canvas .fg-stage::before { display: none; }
+.network-explorer--canvas .fg-canvas-v4 {
+  position: absolute;
+  inset: 0;
+  display: block;
+  z-index: 1;
+  touch-action: none;
+  user-select: none;
+}
+.network-explorer--canvas .fg-canvas-v4--edges { pointer-events: none; }
+.network-explorer--canvas .fg-canvas-v4--nodes {
+  z-index: 2;
+  cursor: grab;
+}
+.network-explorer--canvas .fg-canvas-v4--nodes.is-over-node { cursor: pointer; }
+.network-explorer--canvas .fg-canvas-v4--nodes:active { cursor: grabbing; }

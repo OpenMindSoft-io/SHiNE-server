@@ -1,0 +1,114 @@
+/* Заметка о человеке (js/components/person-note-sheet.js): шторка редактирования
+   и короткий блок с текстом заметки на карте связей и в профиле. */
+
+:root {
+  --note-mark-green: #5cd68c;
+  --note-mark-yellow: #f5cd50;
+  --note-mark-red: #ff6868;
+  --note-mark-blue: #60aaff;
+  --note-mark-violet: #be8cff;
+}
+
+:root[data-theme='light'] {
+  --note-mark-green: #248c52;
+  --note-mark-yellow: #be8c0a;
+  --note-mark-red: #c8303c;
+  --note-mark-blue: #2864d2;
+  --note-mark-violet: #7846d2;
+}
+
+.person-note__hint {
+  margin: 0;
+}
+
+.person-note__text {
+  width: 100%;
+  min-height: 110px;
+  resize: vertical;
+  font: inherit;
+  line-height: 1.4;
+}
+
+.person-note__label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.person-note__marks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.person-note__mark {
+  position: relative;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border: 2px solid var(--border-control);
+  border-radius: 50%;
+  background: var(--surface);
+  cursor: pointer;
+}
+
+/* «Без метки» – перечёркнутый круг. */
+.person-note__mark[data-mark='']::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  background: var(--border-control);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.person-note__mark[data-mark='green'] { background: var(--note-mark-green); border-color: var(--note-mark-green); }
+.person-note__mark[data-mark='yellow'] { background: var(--note-mark-yellow); border-color: var(--note-mark-yellow); }
+.person-note__mark[data-mark='red'] { background: var(--note-mark-red); border-color: var(--note-mark-red); }
+.person-note__mark[data-mark='blue'] { background: var(--note-mark-blue); border-color: var(--note-mark-blue); }
+.person-note__mark[data-mark='violet'] { background: var(--note-mark-violet); border-color: var(--note-mark-violet); }
+
+.person-note__mark[aria-checked='true'] {
+  box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--accent);
+}
+
+.person-note__mark:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 4px;
+}
+
+.person-note-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  width: 100%;
+  padding: 8px 10px;
+  border: 0;
+  border-left: 3px solid var(--border-control);
+  border-radius: 4px 10px 10px 4px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  line-height: 1.35;
+  text-align: left;
+  white-space: pre-wrap;
+}
+
+button.person-note-preview {
+  cursor: pointer;
+}
+
+button.person-note-preview:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.person-note-preview[data-mark='green'] { border-left-color: var(--note-mark-green); }
+.person-note-preview[data-mark='yellow'] { border-left-color: var(--note-mark-yellow); }
+.person-note-preview[data-mark='red'] { border-left-color: var(--note-mark-red); }
+.person-note-preview[data-mark='blue'] { border-left-color: var(--note-mark-blue); }
+.person-note-preview[data-mark='violet'] { border-left-color: var(--note-mark-violet); }
