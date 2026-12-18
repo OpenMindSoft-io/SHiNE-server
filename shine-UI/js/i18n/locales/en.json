@@ -3729,7 +3729,13 @@
       "text_004": "Sign up",
       "text_005": "Entry settings",
       "text_002": "SHiNE logo",
-      "text_001": "Start"
+      "text_001": "Start",
+      "install_guide_button": "How to install SHiNE",
+      "install_guide_title": "Install SHiNE as an app",
+      "install_guide_text": "SHiNE is currently in testing. For more reliable use, we recommend opening it in Chrome and installing it as a web app. You can then launch SHiNE from your desktop or home screen.\n\nAndroid: open SHiNE in Chrome → menu ⋮ → Install app → confirm.\n\nComputer: open SHiNE in Chrome → select the install icon in the address bar. If it is not shown: menu ⋮ → Cast, save, and share → Install page as app.\n\niPhone and iPad: in Chrome, tap Share → Add to Home Screen → Add.",
+      "install_now": "Install SHiNE",
+      "got_it": "Got it",
+      "close": "Close"
     },
     "login_camera_view": {
       "text_002": "Back",
@@ -4547,7 +4553,7 @@
       "server_heading": "About this server",
       "network_membership": "This server is part of the SHiNE network.",
       "owner_label": "This server is owned by:",
-      "software_description": "SHiNE — 0.9 Alpha\nServer and software version: 0.9 Alpha\n\nSHiNE is in alpha testing and active development.\n\nProtocol\n• The basic SHiNE protocol has been established.\n• The core user blockchain functions are implemented and operational.\n• SHiNE DAO has been launched:\nhttps://v2.realms.today/dao/FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K/\n\nServer\n• The core server functionality is implemented and operational for a small number of users.\n• Scaling will require further optimization of the server software.\n\nClient application\n• The core functionality is implemented and in alpha testing.\n• The user interface and visual design are under development.\n• Audio and video calls operate in a limited mode."
+      "software_description": "SHiNE — 0.9 Alpha\nServer and software version: 0.9 Alpha\n\nSHiNE is in alpha testing and active development.\n\nProtocol\n• The basic SHiNE protocol is published at:\nhttps://github.com/SHiNE-DAO/SHiNE-protocol\n• The core user blockchain functions are implemented and operational.\n• SHiNE DAO develops the protocol:\nhttps://v2.realms.today/dao/FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K/\n\nServer\n• The core server functionality is implemented and operational for a small number of users.\n• Scaling will require further optimization of the server software.\n\nClient application\n• The core functionality is implemented and in alpha testing.\n• The user interface and visual design are under development.\n• Audio and video calls operate in a limited mode.\n• SHiNE is an open source application. Client and server source code:\nhttps://github.com/OpenMindSoft-io/SHiNE-server"
     },
     "registration_licenses": {
       "title": "Licensing public materials",

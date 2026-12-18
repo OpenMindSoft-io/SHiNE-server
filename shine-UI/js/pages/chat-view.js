@@ -1162,6 +1162,12 @@ function renderLog(
         );
       }
       bubble.append(attachmentsWrap);
+      if (!parsedText.callSummary && parsedText.displayText) {
+        const caption = document.createElement('div');
+        caption.className = 'bubble-text bubble-text--attachment-caption';
+        renderMessageText(caption, parsedText.displayText, navigate);
+        bubble.append(caption);
+      }
       // Вложения DM v3 живут 14 дней: показываем остаток, пока срок не вышел.
       // Истёкшие и так отрисованы карточкой «файл больше недоступен».
       const expiresAt = dmAttachments

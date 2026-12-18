@@ -1334,6 +1334,7 @@
 }
 /* Время и статус — в конце последней строки (эксперимент V4, принят); не влезают — переносятся */
 .dm-chat-screen .bubble-text { display: inline; }
+.dm-chat-screen .bubble-text--attachment-caption { display: block; margin-top: 8px; }
 .dm-chat-screen .bubble-meta { float: right; margin: 5px 0 0 10px; display: inline-flex; align-items: center; gap: 4px; font-size: .6875rem; line-height: 1rem; color: color-mix(in srgb, var(--text-secondary) 70%, var(--text-primary)); }
 .dm-chat-screen .bubble::after { content: ''; display: table; clear: both; }
 .dm-chat-screen .bubble-status { display: inline-flex; min-width: 0; color: inherit; text-shadow: none; }
