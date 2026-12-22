@@ -1,3 +1,4 @@
+import { pruneDmBanners, showDmBanner } from './components/dm-banners.js';
 window.__SHINE_STARTUP_MARKS__?.mark('main_js_start');
 import { restoreShare, activateShare, allowShareNavigation, restoreSharePath, checkShareOwner, getPendingShare, finishShare, isShareSending } from './services/share-flow.js';
 import { isDmPreviewHidden } from './services/dm-preview-settings.js';
@@ -702,21 +703,32 @@ async function tryLockPortraitOrientation() {
   }
 }
 
+function visibleDmChat() {
+  const route = getRoute();
+  return route.pageId === 'chat-view' ? normalizeDmChatId(route.params?.chatId) : '';
+}
+
+function unreadDmRows(login) {
+  return getChatMessages(login).filter(row => row.from === 'in' && row.unread && Number(row.messageType) === 1);
+}
+
 async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, messageKey, notificationVersionMs, plaintext = '', silent = false) {
   const title = t('remaining.app.message_from_login', { login: fromLogin });
-  let body = (!await isDmPreviewHidden() && dmPreviewText(plaintext)) || dmUnreadLabel(unreadCount);
+  let body = (!await isDmPreviewHidden() && plaintext) || dmUnreadLabel(unreadCount);
   try {
     const registration = await navigator.serviceWorker?.getRegistration?.();
     if (registration?.showNotification) {
       const tag = dmNotificationTag(toLogin, fromLogin);
       const existing = await registration.getNotifications({ tag });
-      if (existing.some(row => row.data?.messageKey === messageKey || Number(row.data?.notificationVersionMs || 0) > notificationVersionMs)) return;
+      const duplicate = existing.find(row => row.data?.messageKey === messageKey);
+      if (duplicate && (!duplicate.data.previewPending || !plaintext)) return;
+      if (existing.some(row => Number(row.data?.notificationVersionMs || 0) > notificationVersionMs)) return;
       if (await isDmPreviewHidden()) body = dmUnreadLabel(unreadCount);
-      await registration.showNotification(title, {
+      await registration.showNotification(unreadCount > 1 ? title + ' · ' + unreadCount : title, {
         body,
         tag: dmNotificationTag(toLogin, fromLogin),
-        renotify: !silent,
-        silent,
+        renotify: !silent && !duplicate,
+        silent: silent || Boolean(duplicate),
         data: {
           kind: 'new_message',
           fromLogin,
@@ -724,8 +736,10 @@ async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, mess
           messageKey,
           unreadCount,
           notificationVersionMs,
+          previewPending: !plaintext,
         },
       });
+      if (duplicate) return;
     } else {
       new Notification(title, { body, silent });
     }
@@ -1471,6 +1485,7 @@ async function redirectToActiveKeyRotationIfNeeded() {
 }
 
 function renderApp() {
+  pruneDmBanners(state.session.isAuthorized && state.session.sessionId, visibleDmChat());
   // Avoid remounting the composer while an encrypted share upload is in progress.
   if (state.session.isAuthorized && isShareSending()) return;
   // Перемонтирование того же экрана оборвало бы запись или отправку голосового (например,
@@ -1756,10 +1771,13 @@ async function init() {
           try {
             const { login, sessionId, storagePwdInMemory: storagePwd } = state.session;
             const payload = data.payload || {};
-            if (state.session.isAuthorized && wsIsOpen() && authService.ws.isSessionReady()
-                && dmPreviewTarget(payload, login) && !await isDmPreviewHidden()) {
-              text = await fetchDmPreview({ auth: authService, payload, login, storagePwd,
+            if (state.session.isAuthorized && dmPreviewTarget(payload, login) && !await isDmPreviewHidden()) {
+              const password = storagePwd || (await loadOfflineSession(login, sessionId))?.storagePwd;
+              const messages = unreadDmRows(payload.fromLogin).filter(row => row.rawBlobB64)
+                .map(row => ({ ...row, blobB64: row.rawBlobB64 }));
+              text = await fetchDmPreview({ auth: authService, payload, login, storagePwd: password,
                 getDirectMessages: (params) => {
+                  if (messages.some(row => row.messageKey === payload.messageKey)) return { messages };
                   // Guard against a concurrent logout/reconnect; never reconnect for a preview.
                   if (state.session.sessionId !== sessionId || !wsIsOpen() || !authService.ws.isSessionReady()) return {};
                   return authService.ws.request('GetDirectMessages', params, 7000, { existingOnly: true })
@@ -1946,22 +1964,33 @@ async function init() {
         shouldRefreshToolbarUnread = true;
       }
       // Чат «без звука»: сообщение и счётчик непрочитанных приходят как обычно, уведомление показывается без сигнала.
-      if (added && isIncomingForCurrent && !payload.backlog) {
+      if (added && isIncomingForCurrent && !payload.backlog && !parsed.revisionTimeMs && !parsed.deleted) {
         const silent = isDmChatMuted(chatId);
         const parsedText = parseDmTechBlocks(text);
         const suppressHiddenNotification = parsedText.callSummary?.status === 'completed';
         const toLogin = String(state.session.login || payload.toLogin || '').trim();
         const serverUnread = Number(payload.unreadCount);
-        const localUnread = getChatMessages(chatId)
-          .filter((row) => row?.from === 'in' && row?.unread && Number(row?.messageType) === 1).length;
+        const rows = unreadDmRows(chatId);
         const unreadCount = Number.isFinite(serverUnread) && serverUnread > 0
-          ? serverUnread : Math.max(1, localUnread);
+          ? serverUnread : Math.max(1, rows.length);
+        const latest = decryptedForPreview && dmPreviewText(text);
+        const preview = latest ? rows.slice(-Math.min(3, unreadCount))
+          .map(row => dmPreviewText(row.text).replace(/\s+/gu, ' ')).filter(Boolean).join('\n') : '';
         if (document.visibilityState === 'visible') {
-          if (!silent) void playDmSignal({ extended: false });
+          if (visibleDmChat() !== chatId && !suppressHiddenNotification) {
+            const sessionId = state.session.sessionId;
+            showDmBanner({ id: chatId, login: fromLogin, sessionId, count: unreadCount,
+              body: preview || dmUnreadLabel(unreadCount),
+              open: () => {
+                if (state.session.sessionId === sessionId) navigate('chat/' + encodeURIComponent(fromLogin));
+              },
+            });
+            if (!silent) void playDmSignal({ extended: false });
+          }
         } else if (Notification.permission === 'granted' && !suppressHiddenNotification) {
           void notifyHiddenIncomingMessage(
             fromLogin, toLogin, unreadCount, messageKey, Number(payload.notificationVersionMs || 0),
-            decryptedForPreview ? text : '', silent,
+            preview, silent,
           );
         } else if (!silent && !suppressHiddenNotification) {
           void playDmSignal({ extended: true });
@@ -2214,7 +2243,7 @@ async function init() {
     void unlockDmAudio();
   }, { passive: true });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') return pruneDmBanners();
     void tryLockPortraitOrientation();
     void checkConnectionHealth();
   });

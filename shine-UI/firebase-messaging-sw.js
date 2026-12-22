@@ -297,7 +297,7 @@ async function clearDirectMessageNotification(toLogin, fromLogin, latestSeenVers
   });
 }
 
-async function showDirectMessageNotification(json, { skipFetch = false, onRealtimeEvent = () => {} } = {}) {
+async function showDirectMessageNotification(json, { livePreview = null, onRealtimeEvent = () => {} } = {}) {
   const toLogin = String(json.toLogin || '').trim();
   const fromLogin = String(json.fromLogin || '').trim();
   if (!fromLogin) return;
@@ -329,12 +329,16 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
     if (!version && Number(state.unreadCount || 0) > count) count = Number(state.unreadCount);
     // Never let an older push overwrite a more recent visible notification.
     if (version && latestVersion > version) return;
-    if (messageKey && visible?.data?.messageKey === messageKey) return;
+    if (messageKey && visible?.data?.messageKey === messageKey) {
+      // A WS placeholder can arrive before push. Complete it without another alert.
+      if (!visible.data.previewPending) return;
+      return { title: visible.title, data: visible.data };
+    }
     const title = `Сообщение от ${fromLogin}`;
     const data = {
       kind: 'new_message', fromLogin, toLogin, messageKey,
       unreadCount: count, notificationVersionMs: version,
-      previewPending: !skipFetch && Boolean(messageKey),
+      previewPending: Boolean(messageKey),
     };
     await self.registration.showNotification(title, {
       body: dmUnreadLabel(count), tag, renotify: !silent, silent, data,
@@ -361,7 +365,16 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
   try {
     if (await isDmPreviewHidden()) { trace('disabled'); return; }
     const session = await getDmPreviewSession();
-    const preview = await resolveDmPushPreview(json, onRealtimeEvent, trace);
+    let preview = await (livePreview || resolveDmPushPreview(json, onRealtimeEvent, trace));
+    if (!preview && !livePreview && steps.some(step =>
+      ['session_lock_busy', 'window_no_preview', 'window_timeout', 'ws_error', 'deadline', 'message_missing'].includes(step.stage))) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      const rows = await self.registration.getNotifications({ tag });
+      if (!rows.some(row => row.data?.previewPending && row.data.messageKey === initial.data.messageKey)
+          || (await getDmPreviewSession())?.sessionId !== session?.sessionId || await isDmPreviewHidden()) return;
+      trace('retry');
+      preview = await resolveDmPushPreview(json, onRealtimeEvent, trace);
+    }
     if (!preview) return;
     await queueDmAction(tag, async () => {
       if (await isDmPreviewHidden()) {
@@ -377,7 +390,8 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
       const shown = await self.registration.getNotifications({ tag });
       if (!shown.some(row => row.data?.previewPending === true && row.data.messageKey === messageKey
           && Number(row.data.notificationVersionMs || 0) === version)) { trace('dismissed_or_replaced'); return; }
-      await self.registration.showNotification(initial.title, {
+      await self.registration.showNotification(initial.data.unreadCount > 1
+        ? initial.title + ' · ' + initial.data.unreadCount : initial.title, {
         body: preview, tag, renotify: false, silent: true,
         data: { ...initial.data, previewPending: false },
       });
@@ -416,10 +430,10 @@ function handlePushEvent(event) {
     event.waitUntil(Promise.all([
       (async () => {
         const live = [];
-        await showDirectMessageNotification(json, { onRealtimeEvent: (item) => {
+        await showDirectMessageNotification(json, { onRealtimeEvent: (item, preview) => {
           // Start delivery immediately: a call may expire during the 8s preview.
           // Never recursively open a second connection for these WS events.
-          if (item.kind === 'new_message') live.push(showDirectMessageNotification(item, { skipFetch: true }).catch(() => {}));
+          if (item.kind === 'new_message') live.push(showDirectMessageNotification(item, { livePreview: preview || Promise.resolve('') }).catch(() => {}));
           else {
             const pending = [];
             handlePushEvent({ data: { text: () => JSON.stringify(item) }, waitUntil: p => pending.push(p) });

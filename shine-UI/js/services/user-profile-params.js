@@ -81,10 +81,11 @@ function loadLatestByAliasesFromItems(items, aliases) {
   return latest;
 }
 
-export async function loadProfileSnapshot(login) {
+export async function loadProfileSnapshot(login, { cachedOnly = false } = {}) {
   const key = `profile|${String(login || '').trim().toLowerCase()}`;
   let payload;
-  if (!authService.ws.isSessionReady()) payload = (await readOfflineData(key).catch(() => null))?.data;
+  if (cachedOnly || !authService.ws.isSessionReady()) payload = (await readOfflineData(key).catch(() => null))?.data;
+  if (cachedOnly && !payload) return null;
   try {
     if (!payload) {
       payload = await authService.listUserParams(login);

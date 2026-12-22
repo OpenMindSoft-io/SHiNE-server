@@ -32,10 +32,12 @@ function ensureIndexes(store) {
   if (!store.indexNames.contains('by_owner')) store.createIndex('by_owner', 'ownerLogin', { unique: false });
 }
 
-function openDb() {
+function openDb(allowUpgrade = true) {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
+      // Миграция старого профиля требует localStorage, доступного только странице.
+      if (!allowUpgrade) { request.transaction.abort(); return; }
       const db = request.result;
       let store;
       if (!db.objectStoreNames.contains(STORE_MESSAGES)) {
@@ -138,4 +140,22 @@ export async function clearStoredMessages(ownerLogin = '') {
     };
     req.onerror = () => reject(req.error || new Error('IndexedDB clear by owner failed'));
   }));
+}
+
+// Точечное чтение без миграции и без загрузки всей переписки в Service Worker.
+export async function getStoredDmEnvelope(login, messageKey) {
+  const db = await openDb(false);
+  try {
+    const request = db.transaction(STORE_MESSAGES, 'readonly').objectStore(STORE_MESSAGES)
+      .get(storageKey(login, messageKey));
+    return await new Promise((resolve, reject) => {
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => {
+        const row = request.result;
+        if (!row || row.from !== 'in' || !row.rawBlobB64) return resolve(null);
+        resolve({ messageKey: row.messageKey, blobB64: row.rawBlobB64,
+          readAtMs: row.unread ? row.readAtMs : 1 });
+      };
+    });
+  } finally { db.close(); }
 }
