@@ -57,7 +57,7 @@
 | `KeyRotationContinue` | [`19_Key_Rotation_API.md`](19_Key_Rotation_API.md) | зафиксировать wallet migration или завершить DM migration после серверной проверки |
 | `KeyRotationAbort` | [`19_Key_Rotation_API.md`](19_Key_Rotation_API.md) | прервать ротацию до отправки Solana PDA-ротации |
 | `GetMyBlockchain` | [`20_Get_My_Blockchain_API.md`](20_Get_My_Blockchain_API.md) | постранично читать текущую активную собственную цепочку для аудита и выбора fork point |
-| `ServerHello` | [`16_Server_Connection_Pool_API.md`](16_Server_Connection_Pool_API.md) | объявление server-to-server соединения и возможностей peer без криптографической проверки |
+| `ServerHello` | Совместимость | Только для входящих соединений старых серверов. Для доставки сообщений не требуется. |
 | `Ping` | [`05_Technical_Requests_API.md`](05_Technical_Requests_API.md) | keep-alive |
 | `GetServerInfo` | [`05_Technical_Requests_API.md`](05_Technical_Requests_API.md) | публичная информация о сервере, сведения о владельце конкретного узла из ABOUT.txt |
 | `ListBlockchainHeads` | [`05_Technical_Requests_API.md`](05_Technical_Requests_API.md) | список heads всех локальных блокчейнов |
@@ -112,7 +112,6 @@
 - `ReceiveIncomingMessage` вызывается сервером отправителя для доставки одной
   входящей копии на единственный access-сервер получателя.
 - Межсерверные DM-операции пока доверяют `sourceServerLogin`; отдельная межсерверная авторизация запланирована позднее.
-- `ServerHello` пока принимает заявленный `serverLogin` на доверии и не является криптографической аутентификацией.
 - HTTP endpoints зашифрованных DM-файлов (`PUT/GET/HEAD/OPTIONS /dm-files/{fileId}`) не являются WebSocket `op` и описаны отдельно в `18_DM_File_Storage_API.md`.
 - HTTP endpoints публичных content-addressed файлов (`PUT/GET/HEAD/OPTIONS /files/{sha256}`) также не являются WebSocket `op` и описаны отдельно в `21_Public_File_Storage_API.md`.
 - Закомментированный `ListSubscribedChannels` не зарегистрирован и не входит в публичный API. Классы `Net_MarkChannelMessagesSeen_*` существуют в коде, но операция `MarkChannelMessagesSeen` не зарегистрирована в `JsonHandlerRegistry`, поэтому в публичный список API не входит.

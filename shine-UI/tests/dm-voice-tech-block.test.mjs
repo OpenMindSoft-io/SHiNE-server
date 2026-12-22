@@ -57,3 +57,18 @@ test('старый блок голосового v2 без wf читается �
   assert.equal(parsed.durationMs, 1500);
   assert.equal(parsed.waveform, '');
 });
+
+test('вложения 0.9 и старые V3 сохраняют версию и параметры без URL', () => {
+  for (const version of [0.9, 3]) {
+    for (const kind of ['file', 'voice']) {
+      const block = buildDmFileTechBlock({ ...voice, version, kind });
+      assert.ok(block.startsWith(`<S:file;v=${version};`));
+      assert.ok(!block.includes(';url='));
+      const result = attachmentOf(block);
+      assert.equal(result.version, version);
+      assert.equal(result.kind, kind);
+      assert.equal(result.uploadedAtMs, voice.uploadedAtMs);
+      assert.equal(result.ivPrefixB64Url, voice.ivPrefixB64Url);
+    }
+  }
+});

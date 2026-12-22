@@ -49,7 +49,7 @@ import {
 } from '../services/dm-file-service.js';
 import { createAttachmentCarouselElement } from '../services/attachment-format.js';
 import { createDmFileAttachmentCard, createDmExpiredAttachmentCard, isDmInlineMedia, resolveDmMediaUrl } from '../components/dm-attachments.js';
-import { DM_FILE_RETENTION_MS, isDmFileExpired } from '../services/dm-file-service.js';
+import { DM_FILE_RETENTION_MS, isDmFileExpired, isR2Attachment } from '../services/dm-file-service.js';
 import {
   DM_HISTORY_PAGE_SIZE,
   isDmHistoryFullyLoaded,
@@ -1202,10 +1202,10 @@ function renderLog(
         renderMessageText(caption, parsedText.displayText, navigate);
         bubble.append(caption);
       }
-      // Вложения DM v3 живут 14 дней: показываем остаток, пока срок не вышел.
+      // Вложения DM в R2 живут 14 дней: показываем остаток, пока срок не вышел.
       // Истёкшие и так отрисованы карточкой «файл больше недоступен».
       const expiresAt = dmAttachments
-        .filter((item) => Number(item?.version || 1) >= 3)
+        .filter(isR2Attachment)
         .map((item) => Number(item.uploadedAtMs || item.messageTimestampMs || 0))
         .filter((uploadedAt) => uploadedAt > 0)
         .map((uploadedAt) => uploadedAt + DM_FILE_RETENTION_MS);

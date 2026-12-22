@@ -32,8 +32,15 @@ export const DM_MAX_ATTACHMENTS_PER_MESSAGE = 10;
 
 const MANIFEST_VERSION = 2;
 const MANIFEST_SCHEME = 'SHINE-DM-CHUNKED-AES-256-GCM';
-const R2_MANIFEST_VERSION = 3;
-const R2_MANIFEST_SCHEME = 'SHINE-DM-R2-AES-256-GCM';
+const R2_MANIFEST_VERSION = 0.9;
+const R2_MANIFEST_SCHEME = 'SHINE-DM-AES-256-GCM';
+const LEGACY_R2_SCHEME = 'SHINE-DM-R2-AES-256-GCM';
+
+export function isR2Attachment(attachment) {
+  const version = Number(attachment?.version);
+  return version === R2_MANIFEST_VERSION || version === 3;
+}
+
 const DM_R2_OBJECT_MAX_BYTES = DM_FILE_CHUNK_BYTES + 16;
 export const DM_R2_FILE_MAX_BYTES = 500 * 1024 * 1024;
 const ROOT_IV_TOKEN = 0xffffffffffffffffn;
@@ -114,20 +121,21 @@ function rootIv(prefix4) {
   return makeIv(prefix4, ROOT_IV_TOKEN);
 }
 
-function makeAad(prefix4, domain, index = 0) {
-  return utf8Bytes(`SHINE-DM-FILE-V2:${bytesToBase64Url(prefix4)}:${domain}:${index}`);
+function makeAad(prefix4, domain, index, version) {
+  const label = version === R2_MANIFEST_VERSION ? 'SHINE-DM-FILE' : 'SHINE-DM-FILE-V2';
+  return utf8Bytes(`${label}:${bytesToBase64Url(prefix4)}:${domain}:${index}`);
 }
 
-function chunkAad(prefix4, index) {
-  return makeAad(prefix4, 'chunk', index);
+function chunkAad(prefix4, index, version = 2) {
+  return makeAad(prefix4, 'chunk', index, version);
 }
 
 function pageAad(prefix4, index) {
-  return makeAad(prefix4, 'page', index);
+  return makeAad(prefix4, 'page', index, 2);
 }
 
-function rootAad(prefix4) {
-  return makeAad(prefix4, 'root', 0);
+function rootAad(prefix4, version = 2) {
+  return makeAad(prefix4, 'root', 0, version);
 }
 
 function assertSafeIndex(index, label = 'index') {
@@ -294,7 +302,7 @@ export function formatDmFileSize(bytes = 0) {
 }
 
 /**
- * Новые DM v3: AES-GCM по 64 МиБ, SHA-256(ciphertext) для каждого объекта.
+ * Новые DM 0.9: AES-GCM по 64 МиБ, SHA-256(ciphertext) для каждого объекта.
  * BitTorrent/Merkle не вычисляются. Старые v1/v2 остаются доступны на чтение.
  */
 export async function encryptAndUploadDmFile({
@@ -308,8 +316,8 @@ export async function encryptAndUploadDmFile({
   }
   const uploadContext = await createUploadContext({ login, sessionId, wsUrl });
   uploadContext.signal = signal;
-  // Ключ привязан к неизменяемому файлу локальной очереди. В манифест V3 локальные поля не входят.
-  const resume = sourceId && checkpoint?.sourceId === sourceId && checkpoint.fileSize === fileSize
+  // Ключ привязан к неизменяемому файлу локальной очереди. В манифест R2 локальные поля не входят.
+  const resume = sourceId && checkpoint?.version === R2_MANIFEST_VERSION && checkpoint.sourceId === sourceId && checkpoint.fileSize === fileSize
     && checkpoint.chunkSize === DM_FILE_CHUNK_BYTES ? checkpoint : null;
   const fileKey = resume ? base64UrlToBytes(resume.key) : randomBytes(32);
   const ivPrefix = resume ? base64UrlToBytes(resume.prefix) : randomBytes(4);
@@ -333,7 +341,7 @@ export async function encryptAndUploadDmFile({
       }
       const plain = new Uint8Array(await file.slice(start, end).arrayBuffer());
       const iv = chunkIv(ivPrefix, index);
-      const aad = chunkAad(ivPrefix, index);
+      const aad = chunkAad(ivPrefix, index, R2_MANIFEST_VERSION);
       let encrypted = null;
       try {
         const digest = (prior || saveCheckpoint) && bytesToBase58(await sha256Bytes(plain));
@@ -345,7 +353,7 @@ export async function encryptAndUploadDmFile({
         if (prior && prior.id !== id) throw Object.assign(new Error('Неверные данные загрузки'), { permanent: true });
         if (!prior && saveCheckpoint) {
           chunks.push({ id, digest });
-          await saveCheckpoint({ sourceId, fileSize, chunkSize: DM_FILE_CHUNK_BYTES,
+          await saveCheckpoint({ version: R2_MANIFEST_VERSION, sourceId, fileSize, chunkSize: DM_FILE_CHUNK_BYTES,
             key: bytesToBase64Url(fileKey), prefix: bytesToBase64Url(ivPrefix), chunks: [...chunks] });
         }
         const report = onProgress && (loaded => onProgress({ phase: 'chunks', chunkIndex: index, chunkCount,
@@ -367,7 +375,7 @@ export async function encryptAndUploadDmFile({
       chunkSize: DM_FILE_CHUNK_BYTES, fileSize, chunkCount, chunks: descriptors,
     });
     const iv = rootIv(ivPrefix);
-    const aad = rootAad(ivPrefix);
+    const aad = rootAad(ivPrefix, R2_MANIFEST_VERSION);
     let encryptedManifest = null;
     try {
       encryptedManifest = await encryptBytesAesGcm(manifestBytes, fileKey, iv, aad);
@@ -398,12 +406,12 @@ export async function encryptAndUploadDmFile({
   }
 }
 
-/** Получение зашифрованного манифеста v3 без BitTorrent-метаданных. */
+/** Получение зашифрованного манифеста R2 без BitTorrent-метаданных. */
 export const DM_FILE_RETENTION_MS = 14 * 24 * 60 * 60 * 1000;
 
 export function isDmFileExpired(attachment, messageTimestampMs = 0) {
   // v1/v2: legacy-хранилище не имеет 14-дневного R2 lifecycle.
-  if (Number(attachment?.version || 1) < 3) return false;
+  if (!isR2Attachment(attachment)) return false;
   const timestamp = Number(attachment?.uploadedAtMs || attachment?.messageTimestampMs || messageTimestampMs || 0);
   return Number.isFinite(timestamp) && timestamp > 0 && Date.now() - timestamp >= DM_FILE_RETENTION_MS;
 }
@@ -412,18 +420,18 @@ function assertDmFileNotExpired(attachment) {
   if (isDmFileExpired(attachment)) throw new Error('DM_FILE_EXPIRED');
 }
 
-function v3ObjectUrl(base, id) {
+function r2ObjectUrl(base, id) {
   return `${String(base || '').replace(/\/$/, '')}/${encodeURIComponent(String(id || ''))}`;
 }
 
-async function v3RootUrl(attachment) {
-  // Для исторических v3 URL оставляем как источник; новый v3 содержит только hash/id.
+async function r2RootUrl(attachment) {
+  // Для исторических v3 URL оставляем как источник; новый формат содержит только hash/id.
   if (attachment?.url) return String(attachment.url);
   if (!attachment?.senderLogin) throw new Error('Неизвестен отправитель DM-файла');
   return resolveUserFileUrl({ login: attachment.senderLogin, id: attachment.id, kind: 'dm' });
 }
 
-async function fetchV3ObjectWithRefresh(url, id, attachment) {
+async function fetchR2ObjectWithRefresh(url, id, attachment) {
   try {
     return await fetchVerifiedObjectWithRoute(url, id);
   } catch (error) {
@@ -439,12 +447,12 @@ async function fetchV3ObjectWithRefresh(url, id, attachment) {
   }
 }
 
-/** Получение зашифрованного манифеста v3 без BitTorrent-метаданных. */
-async function loadV3RootManifest(attachment) {
+/** Получение зашифрованного манифеста R2 без BitTorrent-метаданных. */
+async function loadR2RootManifest(attachment) {
   const id = String(attachment?.id || '').trim();
   assertDmFileNotExpired(attachment);
   const cached = await readCachedFile(dmCacheKey(id));
-  const url = cached?.url || await v3RootUrl(attachment);
+  const url = cached?.url || await r2RootUrl(attachment);
   const key = base64UrlToBytes(String(attachment?.keyB64Url || ''));
   const ivPrefix = base64UrlToBytes(String(attachment?.ivPrefixB64Url || ''));
   if (!id || !url || key.byteLength !== 32 || ivPrefix.byteLength !== 4) {
@@ -454,9 +462,9 @@ async function loadV3RootManifest(attachment) {
   let encrypted = null;
   let plain = null;
   const iv = rootIv(ivPrefix);
-  const aad = rootAad(ivPrefix);
+  const aad = rootAad(ivPrefix, Number(attachment.version));
   try {
-    const found = await fetchV3ObjectWithRefresh(url, id, attachment);
+    const found = await fetchR2ObjectWithRefresh(url, id, attachment);
     encrypted = found.bytes;
     plain = await decryptBytesAesGcm(encrypted, key, iv, aad);
     const manifest = decodeJson(plain);
@@ -466,7 +474,9 @@ async function loadV3RootManifest(attachment) {
     // Размер блока определяется зашифрованным манифестом, а не текущим размером для отправки.
     // Это сохраняет чтение DM v3, созданных до перехода с 8 МиБ на 64 МиБ.
     const supportedChunkSize = chunkSize === PREVIOUS_R2_DM_FILE_CHUNK_BYTES || chunkSize === DM_FILE_CHUNK_BYTES;
-    if (manifest?.v !== R2_MANIFEST_VERSION || manifest.scheme !== R2_MANIFEST_SCHEME
+    const version = Number(attachment.version);
+    const scheme = version === 3 ? LEGACY_R2_SCHEME : R2_MANIFEST_SCHEME;
+    if (manifest?.v !== version || manifest.scheme !== scheme
       || !supportedChunkSize
       || !Number.isSafeInteger(size) || size < 0 || size > DM_R2_FILE_MAX_BYTES
       || size !== Number(attachment.size)
@@ -496,16 +506,16 @@ async function loadV3RootManifest(attachment) {
   }
 }
 
-async function decryptV3ToSink(attachment, sink, { onProgress = null } = {}) {
-  const context = await loadV3RootManifest(attachment);
+async function decryptR2ToSink(attachment, sink, { onProgress = null } = {}) {
+  const context = await loadR2RootManifest(attachment);
   let processedBytes = 0;
   try {
     for (const item of context.manifest.chunks) {
-      const found = await fetchV3ObjectWithRefresh(v3ObjectUrl(context.serverBase, item.id), item.id, attachment);
+      const found = await fetchR2ObjectWithRefresh(r2ObjectUrl(context.serverBase, item.id), item.id, attachment);
       const encrypted = found.bytes;
       context.serverBase = objectBaseFromUrl(found.url);
       const iv = chunkIv(context.ivPrefix, item.i);
-      const aad = chunkAad(context.ivPrefix, item.i);
+      const aad = chunkAad(context.ivPrefix, item.i, Number(attachment.version));
       let plain = null;
       try {
         if (encrypted.byteLength !== item.es) throw new Error('Неверный размер зашифрованной части');
@@ -531,7 +541,7 @@ async function decryptV3ToSink(attachment, sink, { onProgress = null } = {}) {
 }
 
 async function decryptChunkedToSink(attachment, sink, options) {
-  if (Number(attachment?.version) >= 3) return decryptV3ToSink(attachment, sink, options);
+  if (isR2Attachment(attachment)) return decryptR2ToSink(attachment, sink, options);
   return decryptV2ToSink(attachment, sink, options);
 }
 
@@ -766,7 +776,7 @@ function saveBlob(blob, name) {
 
 export async function decryptDmFileToBlob(attachment = {}, options = {}) {
   assertDmFileNotExpired(attachment);
-  if (Number(attachment?.version || 1) < 2) {
+  if (Number(attachment?.version || 1) === 1) {
     const plain = await downloadV1(attachment);
     const blob = new Blob([plain], { type: String(attachment?.mime || 'application/octet-stream') });
     plain.fill(0);
@@ -781,7 +791,7 @@ export async function decryptDmFileToBlob(attachment = {}, options = {}) {
 
 export async function downloadAndDecryptDmFile(attachment = {}, { onProgress = null } = {}) {
   assertDmFileNotExpired(attachment);
-  if (Number(attachment?.version || 1) < 2) {
+  if (Number(attachment?.version || 1) === 1) {
     const plain = await downloadV1(attachment);
     const blob = new Blob([plain], { type: String(attachment?.mime || 'application/octet-stream') });
     plain.fill(0);
