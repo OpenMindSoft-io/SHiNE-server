@@ -520,6 +520,7 @@ function createInitialState({ withStoredSession = true } = {}) {
   };
 }
 
+import { setFileCacheOwner } from './services/file-cache.js';
 export const state = createInitialState();
 
 export const authService = new AuthService(state.entrySettings.shineServer);
@@ -1195,6 +1196,7 @@ export function authorizeSession({
   state.session.isLocalDemo = localDemo;
   state.session.login = login;
   state.session.sessionId = sessionId;
+  setFileCacheOwner(login);
   state.session.storagePwdInMemory = storagePwd;
   if (!localDemo) offlineSessionSave = offlineSessionSave.then(() => saveOfflineSession(login, sessionId, storagePwd)).catch(() => {});
   persistSession({
@@ -1218,6 +1220,7 @@ export function unlockOfflineSession({ login, sessionId, storagePwd }) {
   state.session.isServerAuthorized = false;
   state.session.login = login;
   state.session.sessionId = sessionId;
+  setFileCacheOwner(login);
   state.session.storagePwdInMemory = storagePwd;
   authService.setActiveSessionContext({ login, sessionId });
   return true;
@@ -1295,6 +1298,7 @@ function resetStateForSignedOut() {
   state.outgoingTempSeq = next.outgoingTempSeq;
   state.notificationsTab = next.notificationsTab;
   state.pageLabelCollapsed = next.pageLabelCollapsed;
+  setFileCacheOwner('');
   state.session = next.session;
   state.startHint = next.startHint;
   state.entrySettings = next.entrySettings;

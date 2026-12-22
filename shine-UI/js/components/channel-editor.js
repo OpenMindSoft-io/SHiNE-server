@@ -4,7 +4,7 @@ import { confirmPublicHistoryAction } from '../services/public-history-consent.j
 import { markArweaveAttachmentPlaced } from './arweave-attachment-manager.js';
 import { openChannelAttachmentManager, uploadDraftFiles } from './channel-attachment-manager.js';
 import { composeMessageWithAttachments, MAX_MESSAGE_ATTACHMENTS } from '../services/attachment-format.js';
-import { state } from '../state.js';
+import { state, authService } from '../state.js';
 import { toUserMessage } from '../services/ui-error-texts.js';
 import { renderUserAvatar } from './avatar-image.js';
 import { openAuthRequiredModal } from '../services/auth-required-modal.js';
@@ -290,6 +290,11 @@ export function openChannelEditor({
 
   const submit = async () => {
     if (picking || inFlight || submitButton.disabled) return;
+    if (!authService.ws.isSessionReady()) {
+      saveDraft();
+      error.textContent = t('storage.block');
+      return;
+    }
     inFlight = true;
     error.textContent = '';
     textarea.disabled = true;

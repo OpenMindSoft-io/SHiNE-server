@@ -1,3 +1,4 @@
+import { dmCacheKey, readCachedFile, saveCachedFile } from './file-cache.js';
 import { requestFile, readFileBytes } from './file-transport.js';
 import {
   base64UrlToBytes,
@@ -147,6 +148,7 @@ async function createUploadContext({ login, sessionId, wsUrl }) {
     throw new Error('Сохранённый session key относится к другой сессии');
   }
   return {
+    owner: String(login).trim().toLowerCase(),
     sessionId: cleanSessionId,
     serverBase: wsUrlToHttpBase(wsUrl),
     privateKey: await importPkcs8Ed25519(sessionMaterial.sessionPrivPkcs8),
@@ -206,10 +208,19 @@ async function uploadEncryptedObject(bytes, context) {
       throw new Error(detail || `Ошибка загрузки зашифрованных данных в R2 (HTTP ${result.status})`);
     }
   }
+  if (dmCacheKey(fileId) === `dm:${context.owner}:${fileId}`) {
+    await saveCachedFile(dmCacheKey(fileId), new Blob([payload]), 'private', url);
+  }
   return { id: fileId, url, encryptedSize: payload.byteLength, alreadyExists: Boolean(answer.exists) };
 }
 
 async function fetchVerifiedObjectWithRoute(url, expectedId) {
+  const cacheKey = dmCacheKey(expectedId);
+  const cached = await readCachedFile(cacheKey);
+  if (cached) {
+    const bytes = new Uint8Array(await cached.blob.arrayBuffer());
+    if (bytesToBase58(await sha256Bytes(bytes)) === expectedId) return { bytes, url: cached.url };
+  }
   let found;
   try {
     found = await requestFile(url, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer', consume: readFileBytes });
@@ -223,6 +234,7 @@ async function fetchVerifiedObjectWithRoute(url, expectedId) {
     bytes.fill(0);
     throw new Error('SHA-256 зашифрованной части не совпал: данные повреждены или подменены');
   }
+  await saveCachedFile(cacheKey, new Blob([bytes]), 'private', found.url);
   return { bytes, url: found.url };
 }
 
@@ -367,7 +379,8 @@ async function fetchV3ObjectWithRefresh(url, id, attachment) {
 async function loadV3RootManifest(attachment) {
   const id = String(attachment?.id || '').trim();
   assertDmFileNotExpired(attachment);
-  const url = await v3RootUrl(attachment);
+  const cached = await readCachedFile(dmCacheKey(id));
+  const url = cached?.url || await v3RootUrl(attachment);
   const key = base64UrlToBytes(String(attachment?.keyB64Url || ''));
   const ivPrefix = base64UrlToBytes(String(attachment?.ivPrefixB64Url || ''));
   if (!id || !url || key.byteLength !== 32 || ivPrefix.byteLength !== 4) {

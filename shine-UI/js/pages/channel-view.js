@@ -2664,6 +2664,7 @@ export function render({ navigate, route, chrome }) {
       navigate('login-view');
       throw new Error(t('screens.channel_view.text_132'));
     }
+    if (!authService.ws.isSessionReady()) throw new Error(t('storage.block'));
     return { login, storagePwd };
   };
 

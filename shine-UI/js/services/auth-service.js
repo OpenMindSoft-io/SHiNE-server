@@ -1699,6 +1699,7 @@ export class AuthService {
   }
 
   async submitPreparedAddBlock({ login, storagePwd, blockchainName, blockNumber, prevBlockHash, event }) {
+    if (!this.ws.isSessionReady()) throw new Error(t('storage.block'));
     const ws = this.ws;
     const { protocolNamespace } = await this.getServerEnvironment();
     const generation = ws.connectionGeneration;
@@ -1818,7 +1819,7 @@ export class AuthService {
   }
 
   async addBlockSigned({ login, storagePwd, msgType, msgSubType, msgVersion = 1, bodyBytes, channelSlug = '', _skipHeaderEnsure = false }) {
-    if (!this.ws.isSessionReady()) throw new Error('Для публикации нужно подключение к серверу');
+    if (!this.ws.isSessionReady()) throw new Error(t('storage.block'));
     const cleanLogin = (login || '').trim();
     if (!cleanLogin) throw new Error('Missing login for AddBlock');
     if (!storagePwd) throw new Error('Missing storagePwd for AddBlock signing');
@@ -2853,7 +2854,7 @@ export class AuthService {
   async sendMessagePair({ incomingBlobB64, outgoingBlobB64 }) {
     if (!this.ws.isSessionReady()) throw new Error('Для отправки сообщения нужно подключение к серверу');
     const body = { incomingBlobB64, outgoingBlobB64 };
-    const response = await this.ws.request('SendMessagePair', body);
+    const response = await this.ws.request('SendMessagePair', body, undefined, { existingOnly: true });
     if (response.status !== 200) throw opError('SendMessagePair', response);
     return response.payload || {};
   }

@@ -2,7 +2,7 @@ import { createHelpButton } from '../components/help-dialog.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 /** SHiNE wallet beta swap — in-app Jupiter routing, user's blockchainKey signs locally. */
 import { createTopBar } from '../components/topbar.js';
-import { state } from '../state.js';
+import { authService, state } from '../state.js';
 import { t } from '../i18n/index.js';
 import { getBalanceSol, getWalletFromStoredBlockchainKey } from '../services/solana-wallet-service.js';
 import { getUsdtBalance, formatAtomicAmount } from '../services/solana-usdt-service.js';
@@ -156,6 +156,7 @@ export function render({ navigate, chrome }) {
   }
 
   async function calculate(automatic = false) {
+    if (!authService.ws.isSessionReady()) return status(t('storage.online'));
     if (busy || destroyed || blocked || !mainnet) return;
     if (!automatic) resetQuote();
     showExplorer('');
@@ -199,6 +200,7 @@ export function render({ navigate, chrome }) {
   }, { signal });
 
   el('confirm').addEventListener('click', async () => {
+    if (!authService.ws.isSessionReady()) return status(t('storage.online'));
     if (busy || blocked || !lastQuote || !el('consent').checked || destroyed) return;
     if (lastCurrency !== el('from').value || lastAmount !== el('amount').value) { resetQuote(); return; }
     if (Date.now() - lastQuote.fetchedAt >= 30_000) return calculate(true);

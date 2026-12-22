@@ -68,6 +68,7 @@ import {
 } from './state.js';
 import { loadOfflineSession } from './services/offline-session.js';
 import { loadEncryptedUserSecrets } from './services/key-vault.js';
+import { setWalletSessionCheck } from './services/solana-rpc-gateway.js';
 import { drainDmOutbox, hydrateDmOutbox } from './services/dm-outbox.js';
 import { prepareOfflineShell } from './services/offline-shell.js';
 
@@ -1725,6 +1726,7 @@ async function init() {
     keyRotationRouteLock = Boolean(event.detail?.active);
   });
 
+  setWalletSessionCheck(() => !state.session.isAuthorized || authService.ws.isSessionReady());
   setSessionAuthorizedHandler(() => {
     void hydrateDmOutbox().then(() => drainDmOutbox()).catch(() => {});
     if (!isLocalPreviewHost() && !pwaPushStarted) {

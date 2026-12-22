@@ -2525,6 +2525,7 @@ export async function startDebugConnectionAsInitiator({ runId, callId, peerLogin
 }
 
 export async function startOutgoingCall(peerLogin, options = {}) {
+  if (!authService.ws.isSessionReady()) throw new Error(t("storage.online"));
   const cleanPeer = String(peerLogin || '').trim();
   if (!cleanPeer) return;
 

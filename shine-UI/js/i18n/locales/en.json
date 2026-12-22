@@ -1,4 +1,28 @@
 {
+  "storage": {
+    "title": "Local storage",
+    "limit": "File cache limit",
+    "used": "File cache uses {size}",
+    "gb": "{value} GB",
+    "hint": "The limit does not reserve space. Older files are removed first. Your browser may free up space sooner.",
+    "quota": "Estimated site quota · {size}",
+    "clear": "Clear file cache",
+    "confirm": "Cached files will no longer be available offline. Your history, keys and outgoing messages will stay on this device.",
+    "queue": "Queued messages · {count}. Attachments stored separately · {size}.",
+    "images": "Photos",
+    "videos": "Videos",
+    "audio": "Audio",
+    "documents": "Documents",
+    "private": "Private files",
+    "avatars": "Avatars",
+    "error": "Could not update local storage. Check available space.",
+    "queued": "Waiting to send",
+    "sending": "Sending…",
+    "failed": "Sending not confirmed",
+    "retry": "Retry sending",
+    "online": "This action requires a server connection.",
+    "block": "Adding a blockchain entry requires up-to-date data. Connect to the server and try again."
+  },
   "alpha_notice": {
     "title": "Important update about SHiNE",
     "text": "SHiNE is in alpha testing. Testing has shown that we need to improve the blockchain format. We expect to prepare these changes within the next few days.\n\nAfter the transition, previously published blockchain posts will likely no longer be accessible in the app.\n\nYour existing registered accounts and private messages will remain available.\n\nWe apologize for the inconvenience and appreciate your understanding. We will let you know when the changes are ready.",
