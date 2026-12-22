@@ -222,6 +222,14 @@
       }
     },
     "modals": {
+      "dm_attachments": {
+        "title": "Прикрепить",
+        "gallery": "Галерея",
+        "photo": "Сделать фото",
+        "video": "Снять видео",
+        "unavailable": "Предпросмотр недоступен. Попробуйте системную камеру.",
+        "caption": "Добавить подпись"
+      },
       "arweave_attachment_manager": {
         "label_001": "Пополнить Turbo",
         "label_002": "Переведите SOL с вашего кошелька SHiNE на баланс Turbo.",

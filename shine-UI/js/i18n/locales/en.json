@@ -211,6 +211,14 @@
       }
     },
     "modals": {
+      "dm_attachments": {
+        "title": "Attach",
+        "gallery": "Gallery",
+        "photo": "Take photo",
+        "video": "Record video",
+        "unavailable": "Preview unavailable. Try the system camera.",
+        "caption": "Add a caption"
+      },
       "like_action_sheet": {
         "label_003": "Close",
         "label_004": "Remove my like",

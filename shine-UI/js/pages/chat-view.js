@@ -70,7 +70,8 @@ import { scrollNodeIntoContainer } from '../services/scroll-utils.js';
 import { loadProfileSnapshot } from '../services/user-profile-params.js';
 import { makeProfileLinksRoute, makeProfileRoute, makeProfileManageRoute } from '../services/shine-routes.js';
 import { openHistoryLayer } from '../router.js';
-import { isDmSendEnter } from '../services/dm-composer-keys.js';
+import { openSheet } from '../components/sheet.js';
+import { handleDmEnter, isDmMobileDevice } from '../services/dm-composer-keys.js';
 
 export const pageMeta = {
   id: 'chat-view',
@@ -1861,12 +1862,8 @@ export function render({ navigate, route, chrome }) {
     <div class="emoji-picker-slot" id="chat-emoji-picker-slot" hidden></div>
     <!-- Выбранные файлы ждут здесь: можно убрать лишний и дописать подпись, отправка – одним сообщением. -->
     <div class="dm-file-queue" id="chat-file-queue" hidden></div>
-    <!-- Капсула как строка ответа в обсуждениях. В покое – один ряд: фото · текст · смайлик · отправка.
-         При вводе текст занимает весь верхний ряд, а все кнопки – нижний (как в терминале Claude). -->
     <div class="dm-composer-bar">
-      <button class="dm-bar-icon dm-media-btn" type="button" id="chat-media-toggle" aria-label="${th('screens.chat_view.text_113')}" title="${th('screens.chat_view.text_114')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('image')}</button>
-      <button class="dm-bar-icon dm-camera-btn" type="button" id="chat-camera-toggle" aria-label="${th('screens.chat_view.text_115')}" title="${th('screens.chat_view.text_116')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('camera')}</button>
-      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('screens.chat_view.text_117')}" title="${th('screens.chat_view.text_118')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('clip')}</button>
+      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('dialogs.modals.dm_attachments.title')}" title="${th('dialogs.modals.dm_attachments.title')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('clip')}</button>
       <div class="dm-field">
         <textarea class="input dm-input" name="message" rows="1" placeholder="${th('screens.chat_view.text_120')}" maxlength="12000" enterkeyhint="enter"></textarea>
       </div>
@@ -1875,7 +1872,8 @@ export function render({ navigate, route, chrome }) {
     </div>
     <input id="chat-file-input" type="file" multiple hidden />
     <input id="chat-media-input" type="file" accept="image/*,video/*" multiple hidden />
-    <input id="chat-camera-input" type="file" accept="image/*,video/*" capture="environment" hidden />
+    <input id="chat-photo-input" type="file" accept="image/*" capture="environment" hidden />
+    <input id="chat-video-input" type="file" accept="video/*" capture="environment" hidden />
   `;
 
   const input = form.elements.message;
@@ -1894,17 +1892,14 @@ export function render({ navigate, route, chrome }) {
   form.prepend(sharedBanner);
   const emojiSlot = form.querySelector('#chat-emoji-picker-slot');
   const emojiToggle = form.querySelector('#chat-emoji-toggle');
+  const sendBtn = form.querySelector('.dm-send-btn');
   const fileToggle = form.querySelector('#chat-file-toggle');
   const fileInput = form.querySelector('#chat-file-input');
   const fileQueue = form.querySelector('#chat-file-queue');
-  // Три входа для вложений: галерея (фото/видео), камера и любой файл – дальше путь один.
-  const attachSources = [
-    [fileToggle, fileInput],
-    [form.querySelector('#chat-media-toggle'), form.querySelector('#chat-media-input')],
-    [form.querySelector('#chat-camera-toggle'), form.querySelector('#chat-camera-input')],
-  ];
-  const attachButtons = attachSources.map(([button]) => button).filter(Boolean);
-  const sendBtn = form.querySelector('.dm-send-btn');
+  const mobile = isDmMobileDevice();
+  const mediaInput = form.querySelector('#chat-media-input');
+  const photoInput = form.querySelector('#chat-photo-input');
+  const videoInput = form.querySelector('#chat-video-input');
   const fileTransferEnabled = isDmFileTransferEnabled();
   const editBanner = form.querySelector('#chat-edit-banner');
   const editBannerText = form.querySelector('#chat-edit-banner-text');
@@ -1916,7 +1911,6 @@ export function render({ navigate, route, chrome }) {
   let emojiSelection = null;
   let emojiLongPressTimer = null;
   let emojiLongPressTriggered = false;
-  let fileActionVisible = false;
   // Создаётся ниже, когда готовы обработчики страницы; до этого кнопка — обычный микрофон.
   let voice = null;
   let suppressVoiceClick = false;
@@ -1939,24 +1933,6 @@ export function render({ navigate, route, chrome }) {
     }, 300);
   };
 
-  // В покое (поле пустое и не в фокусе) капсула в один ряд. Нажали в поле – текст сразу получает
-  // весь верхний ряд, кнопки уходят в нижний. Раскладка меняется по нажатию, а не посреди набора текста.
-  let composerPressing = false;
-  const syncComposerLayout = () => {
-    if (!input) return;
-    const expanded = !voice?.isRecording() && (inputFocused || composerPressing || emojiPickerOpen
-      || Boolean(activeEdit) || Boolean(String(input.value || '').trim()));
-    if (expanded === form.classList.contains('dm-chat-input--expanded')) return;
-    form.classList.toggle('dm-chat-input--expanded', expanded);
-    autoResizeComposer(input);
-  };
-  // Нажатие на кнопку в капсуле снимает фокус с поля; без этой задержки капсула схлопнулась бы
-  // прямо под пальцем, и нажатие пришлось бы на другую кнопку.
-  form.addEventListener('pointerdown', () => { composerPressing = true; });
-  const releaseComposerPress = () => window.setTimeout(() => { composerPressing = false; syncComposerLayout(); }, 350);
-  form.addEventListener('pointerup', releaseComposerPress);
-  form.addEventListener('pointercancel', releaseComposerPress);
-
   const rememberEmojiSelection = () => {
     if (!input) return;
     const valueLength = String(input.value || '').length;
@@ -1971,7 +1947,6 @@ export function render({ navigate, route, chrome }) {
     stopAllTwemojiAnimations();
     emojiSlot.hidden = true;
     emojiToggle?.setAttribute('aria-expanded', 'false');
-    syncComposerLayout();
   };
 
   const clearEmojiLongPress = () => {
@@ -1980,14 +1955,6 @@ export function render({ navigate, route, chrome }) {
       emojiLongPressTimer = null;
     }
   };
-
-  // Кнопка вложения всегда в строке ввода; прячется только на время записи голосового.
-  const setFileActionVisible = (visible) => {
-    fileActionVisible = Boolean(visible && fileTransferEnabled);
-    attachButtons.forEach((button) => { button.hidden = !fileTransferEnabled; });
-    syncComposerLayout();
-  };
-
 
   const sendIconMarkup = (mode) => {
     if (mode === 'send' || mode === 'voice-send') {
@@ -2031,7 +1998,7 @@ export function render({ navigate, route, chrome }) {
     form.classList.toggle('dm-chat-input--recording', recording);
     if (input) input.hidden = recording;
     if (emojiToggle) emojiToggle.hidden = recording;
-    attachButtons.forEach((button) => { button.hidden = recording || !fileTransferEnabled; });
+    fileToggle.hidden = recording || !fileTransferEnabled;
   };
 
   // Микрофон, жесты, панель записи и эффект удаления принадлежат dm-voice-recorder.
@@ -2055,10 +2022,8 @@ export function render({ navigate, route, chrome }) {
       if (disposed) return;
       if (voiceState === 'starting') {
         closeEmojiPicker();
-        setFileActionVisible(false);
       }
       updateSendButtonMode();
-      syncComposerLayout();
     },
     onRecorded: async ({ file, durationMs, waveform }) => {
       await queueAttachments([file], '', { durationMs, waveform });
@@ -2103,7 +2068,6 @@ export function render({ navigate, route, chrome }) {
       }
     }
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   };
 
@@ -2146,7 +2110,6 @@ export function render({ navigate, route, chrome }) {
     if (restoreDraft && input) {
       input.value = draftToRestore || '';
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
@@ -2158,7 +2121,6 @@ export function render({ navigate, route, chrome }) {
     syncEditBanner();
     if (restoreDraft && input) {
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
@@ -2190,7 +2152,6 @@ export function render({ navigate, route, chrome }) {
     if (input) {
       input.value = String(parsed?.visibleText || '');
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
@@ -2290,7 +2251,6 @@ export function render({ navigate, route, chrome }) {
         input.value = '';
         if (editing) cancelEditMode({ restoreDraft: true });
         autoResizeComposer(input);
-        syncComposerLayout();
         updateSendButtonMode();
         focusInputToEnd();
       }
@@ -2328,9 +2288,8 @@ export function render({ navigate, route, chrome }) {
     sharedBanner.hidden = true;
     input.value = '';
     input.readOnly = false;
-    attachButtons.forEach(button => { button.disabled = false; });
+    fileToggle.disabled = false;
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   }
 
@@ -2349,7 +2308,7 @@ export function render({ navigate, route, chrome }) {
     item.text = text;
     setShareSending(true);
     input.readOnly = true;
-    attachButtons.forEach(button => { button.disabled = true; });
+    fileToggle.disabled = true;
     updateSendButtonMode();
     try {
       ensureSameSender();
@@ -2364,13 +2323,20 @@ export function render({ navigate, route, chrome }) {
     } finally {
       setShareSending(false);
       input.readOnly = false;
-      attachButtons.forEach(button => { button.disabled = Boolean(shared); });
+      fileToggle.disabled = Boolean(shared);
       updateSendButtonMode();
     }
   };
 
   // Очередь вложений у поля ввода: файлы копятся, лишний можно убрать, подпись берётся из поля.
+  const previewUrls = new Set();
+  const clearPreviews = () => {
+    previewUrls.forEach(url => URL.revokeObjectURL(url));
+    previewUrls.clear();
+  };
   const renderQueuedFiles = () => {
+    clearPreviews();
+    input.placeholder = t(queuedFiles.length ? 'dialogs.modals.dm_attachments.caption' : 'screens.chat_view.text_120');
     fileQueue.replaceChildren();
     fileQueue.hidden = !queuedFiles.length;
     queuedFiles.forEach((file, index) => {
@@ -2389,14 +2355,34 @@ export function render({ navigate, route, chrome }) {
         queuedFiles.splice(index, 1);
         renderQueuedFiles();
       });
+      if (/^(image|video)\//.test(file.type)) {
+        const thumbnail = document.createElement(file.type.startsWith('video/') ? 'video' : 'img');
+        thumbnail.className = 'dm-file-thumbnail';
+        thumbnail.muted = true;
+        thumbnail.playsInline = true;
+        thumbnail.onerror = () => thumbnail.remove();
+        thumbnail.src = URL.createObjectURL(file);
+        previewUrls.add(thumbnail.src);
+        chip.append(thumbnail);
+      }
       chip.append(name, remove);
       fileQueue.append(chip);
     });
+    if (queuedFiles.length && queuedFiles.length < DM_MAX_ATTACHMENTS_PER_MESSAGE) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'icon-btn';
+      add.textContent = '+';
+      add.disabled = fileSending;
+      add.setAttribute('aria-label', t('dialogs.modals.dm_attachments.title'));
+      add.addEventListener('click', () => fileToggle.click());
+      fileQueue.append(add);
+    }
     updateSendButtonMode();
   };
 
   const queueSelectedFiles = (files) => {
-    if (shared) return;
+    if (disposed || shared || fileSending || voice?.isRecording()) return;
     if (!fileTransferEnabled) {
       showToast(t('screens.chat_view.text_054'), { kind: 'error', timeoutMs: 1800 });
       return;
@@ -2427,12 +2413,9 @@ export function render({ navigate, route, chrome }) {
     const caption = String(input?.value || '').trim();
     fileSending = true;
     renderQueuedFiles();
-    attachButtons.forEach((button) => {
-      button.disabled = true;
-      button.classList.add('is-busy');
-    });
-    if (fileToggle) fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_034'));
-
+    fileToggle.disabled = true;
+    fileToggle.classList.add('is-busy');
+    fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_034'));
     try {
       await queueAttachments(allFiles, caption);
       if (disposed) return;
@@ -2440,22 +2423,17 @@ export function render({ navigate, route, chrome }) {
       if (caption && String(input.value).trim() === caption) {
         input.value = '';
         autoResizeComposer(input);
-        syncComposerLayout();
       }
-      setFileActionVisible(false);
     } catch (error) {
       if (!disposed) showToast(error.message, { kind: 'error', timeoutMs: 5000 });
     } finally {
       fileSending = false;
-      attachButtons.forEach((button) => {
-        button.disabled = false;
-        button.classList.remove('is-busy');
-      });
-      if (fileToggle) {
-        fileToggle.title = t('screens.chat_view.text_036');
-        fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_035'));
+      if (!disposed) {
+        fileToggle.disabled = false;
+        fileToggle.classList.remove('is-busy');
+        fileToggle.setAttribute('aria-label', t('dialogs.modals.dm_attachments.title'));
+        renderQueuedFiles();
       }
-      renderQueuedFiles();
     }
   };
 
@@ -2611,17 +2589,15 @@ export function render({ navigate, route, chrome }) {
   });
 
   if (shared) {
-    attachButtons.forEach(button => { button.disabled = true; });
+    fileToggle.disabled = true;
     input.readOnly = isShareSending();
   }
   autoResizeComposer(input);
-  syncComposerLayout();
   updateSendButtonMode();
   input?.addEventListener('input', () => {
     if (shared) shared.text = input.value;
     rememberEmojiSelection();
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   });
   input?.addEventListener('select', rememberEmojiSelection);
@@ -2630,14 +2606,12 @@ export function render({ navigate, route, chrome }) {
   input?.addEventListener('focus', () => {
     rememberEmojiSelection();
     inputFocused = true;
-    syncComposerLayout();
     window.requestAnimationFrame(() => {
       if (inputFocused) scrollToLatestMessage(log);
     });
   });
   input?.addEventListener('blur', () => {
     inputFocused = false;
-    window.setTimeout(syncComposerLayout, 0);
   });
   emojiToggle?.setAttribute('aria-expanded', 'false');
   emojiToggle?.addEventListener('pointerdown', (event) => {
@@ -2662,31 +2636,128 @@ export function render({ navigate, route, chrome }) {
       event.preventDefault();
       return;
     }
-    setFileActionVisible(false);
     emojiPickerOpen = !emojiPickerOpen;
     emojiSlot.hidden = !emojiPickerOpen;
     emojiToggle.setAttribute('aria-expanded', String(emojiPickerOpen));
-    syncComposerLayout();
     // Либо клавиатура, либо пикер. На тач-устройствах при
     // открытии пикера прячем клавиатуру, чтобы поле ввода оставалось видно.
     if (emojiPickerOpen && !isFinePointer) input?.blur();
   });
-  attachSources.forEach(([button, picker]) => {
-    button?.addEventListener('click', () => {
-      if (!fileTransferEnabled || button.disabled) return;
-      picker?.click();
+  let attachmentSheet = null;
+  const openAttachments = () => {
+    if (disposed || fileToggle.disabled || fileToggle.hidden || attachmentSheet) return;
+    if (!mobile) {
+      fileInput.click();
+      return;
+    }
+    input.blur();
+    closeEmojiPicker();
+    let stream;
+    const stopCamera = () => stream?.getTracks().forEach(track => track.stop());
+    const sheet = openSheet({
+      title: t('dialogs.modals.dm_attachments.title'),
+      onClose: () => {
+        stopCamera();
+        attachmentSheet = null;
+      },
     });
-    picker?.addEventListener('change', () => {
+    attachmentSheet = sheet;
+    const actions = document.createElement('div');
+    actions.className = 'dm-attachment-actions';
+    sheet.body.append(actions);
+    const action = (icon, label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ui-button';
+      if (icon) button.innerHTML = iconHtml(icon);
+      button.append(document.createTextNode(label));
+      button.addEventListener('click', handler);
+      actions.append(button);
+      return button;
+    };
+    const pick = picker => () => {
+      sheet.close();
+      picker.click();
+    };
+    const camera = async () => {
+      actions.replaceChildren();
+      const preview = document.createElement('video');
+      preview.className = 'dm-camera-preview';
+      preview.muted = true;
+      preview.playsInline = true;
+      sheet.body.prepend(preview);
+      let useSystemCamera = false;
+      const fallback = () => {
+        if (attachmentSheet !== sheet) return;
+        stopCamera();
+        const message = document.createElement('p');
+        message.textContent = t('dialogs.modals.dm_attachments.unavailable');
+        preview.replaceWith(message);
+        capture.disabled = false;
+        useSystemCamera = true;
+      };
+      const capture = action(null, t('dialogs.modals.dm_attachments.photo'), () => {
+        if (useSystemCamera) return pick(photoInput)();
+        capture.disabled = true;
+        const canvas = document.createElement('canvas');
+        canvas.width = preview.videoWidth;
+        canvas.height = preview.videoHeight;
+        canvas.getContext('2d').drawImage(preview, 0, 0);
+        canvas.toBlob(blob => {
+          if (attachmentSheet !== sheet) return;
+          if (!blob) return fallback();
+          sheet.close();
+          queueSelectedFiles([new File([blob], `IMG_${Date.now()}.jpg`, { type: blob.type })]);
+        }, 'image/jpeg', 0.94);
+      });
+      capture.disabled = true;
+      action(null, t('dialogs.modals.dm_attachments.video'), pick(videoInput));
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        if (attachmentSheet !== sheet) return stopCamera();
+        preview.srcObject = stream;
+        await preview.play();
+        if (attachmentSheet === sheet) capture.disabled = false;
+      } catch {
+        fallback();
+      }
+    };
+    action('image', t('dialogs.modals.dm_attachments.gallery'), pick(mediaInput));
+    action('camera', t('screens.chat_view.text_115'), camera);
+    action('clip', t('screens.chat_view.text_117'), pick(fileInput));
+  };
+  fileToggle.addEventListener('click', openAttachments);
+  for (const picker of [fileInput, mediaInput, photoInput, videoInput]) {
+    picker.addEventListener('change', () => {
       const files = Array.from(picker.files || []);
-      // Сброс сразу: тот же файл можно выбрать снова, если его убрали из очереди.
       picker.value = '';
       if (files.length) queueSelectedFiles(files);
     });
+  }
+  input.addEventListener('paste', event => {
+    const files = Array.from(event.clipboardData?.files || []);
+    if (!files.length || fileToggle.disabled || fileToggle.hidden) return;
+    event.preventDefault();
+    queueSelectedFiles(files);
   });
+  // Поле ввода находится в отдельном слоте AppShell.
+  for (const target of [screen, form]) {
+    target.addEventListener('dragover', event => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    });
+    target.addEventListener('drop', event => {
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (!files.length) return;
+      event.preventDefault();
+      queueSelectedFiles(files);
+    });
+  }
   screen.addEventListener('pointerdown', (event) => {
     if (form.contains(event.target)) return;
     if (emojiPickerOpen) closeEmojiPicker();
-    if (fileActionVisible) setFileActionVisible(false);
   });
 
   sendBtn?.addEventListener('pointerdown', (event) => {
@@ -2739,11 +2810,10 @@ export function render({ navigate, route, chrome }) {
     }
   });
 
-  // Только обычный Enter отправляет текст. С модификаторами Enter остаётся переносом строки.
+  // На телефоне оставляем клавиатуре штатный перенос строки.
   // IME-композиция не должна случайно отправлять незавершённый ввод.
   input.addEventListener('keydown', (event) => {
-    if (!isDmSendEnter(event)) return;
-    event.preventDefault();
+    if (!handleDmEnter(event, input, mobile)) return;
     if (shared?.files.length || queuedFiles.length || String(input.value || '').trim()) form.requestSubmit();
   });
 
@@ -2852,6 +2922,8 @@ export function render({ navigate, route, chrome }) {
   screen.cleanup = () => {
     if (disposed) return;
     disposed = true;
+    attachmentSheet?.close();
+    clearPreviews();
     activeEdit?.queued?.release();
     callDialogLifetime.abort();
     window.clearTimeout(searchDebounce);
