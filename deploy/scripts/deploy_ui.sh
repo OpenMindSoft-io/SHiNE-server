@@ -104,6 +104,8 @@ fi
 # что и index.html. Поэтому статические файлы можно безопасно отдавать из
 # долгого immutable-кэша: новая версия UI всегда получает новый URL.
 python3 "$ROOT_DIR/scripts/version_ui_assets.py" "$TMP_DIR" "$BUILD_VERSION"
+python3 "$ROOT_DIR/scripts/build_ui_offline_manifest.py" "$TMP_DIR" "$BUILD_VERSION"
+perl -0pi -e 's/const SHINE_SHELL_BUILD = '\''[^'\'']*'\'';/const SHINE_SHELL_BUILD = '\''$ENV{BUILD_VERSION}'\'';/' "$TMP_DIR/firebase-messaging-sw.js"
 
 echo "==> Checking SSH connectivity to $REMOTE_HOST"
 ssh -o BatchMode=yes -o ConnectTimeout=10 "$REMOTE_HOST" "echo SSH OK" >/dev/null

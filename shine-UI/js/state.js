@@ -4,6 +4,7 @@ import { AuthService } from './services/auth-service.js';
 import { getLanguage, setLanguage } from './i18n/index.js';
 import { closeDmNotification } from './services/dm-push-notifications.js';
 import { listStoredMessages, putStoredMessage, deleteStoredMessage, clearStoredMessages } from './services/message-store.js';
+import { saveOfflineSession, deleteOfflineSession } from './services/offline-session.js';
 import { readSolanaEndpointSettings, validateHttpEndpoint, verifyCustomSolanaCluster } from './services/solana-endpoint-settings.js';
 import { rpcEndpointFromShineHttp, setSolanaCluster } from './services/solana-rpc-gateway.js';
 import {
@@ -468,6 +469,7 @@ function createInitialState({ withStoredSession = true } = {}) {
     pageLabelCollapsed: false,
     session: {
       isAuthorized: storedLocalDemo,
+      isServerAuthorized: storedLocalDemo,
       isLocalDemo: storedLocalDemo,
       login: storedSession?.login || '',
       sessionId: storedSession?.sessionId || '',
@@ -535,6 +537,7 @@ authService.setActiveSessionContext({
 });
 let onSessionReset = null;
 let onSessionAuthorized = null;
+let offlineSessionSave = Promise.resolve();
 
 function parseMessageTimeFromKey(rawKey) {
   const value = String(rawKey || '').trim();
@@ -627,8 +630,11 @@ function removeStoredMessageRecord(messageKey) {
 }
 
 export async function hydrateMessagesFromStore() {
+  if (!state.session.isAuthorized || !state.session.storagePwdInMemory) return;
+  const ownerLogin = String(state.session.login || '').trim().toLowerCase();
   try {
-    const rows = await listStoredMessages(state.session.login);
+    const rows = await listStoredMessages(ownerLogin);
+    if (!state.session.isAuthorized || String(state.session.login || '').trim().toLowerCase() !== ownerLogin) return;
     const touchedChats = new Set();
     rows
       .sort((a, b) => Number(a?.ts || 0) - Number(b?.ts || 0))
@@ -704,14 +710,16 @@ export function addIncomingMessage(chatId, text, messageId = '') {
   return true;
 }
 
-export function addOutgoingPendingMessage(chatId, text) {
+export function addOutgoingPendingMessage(chatId, text, fixedTempId = '') {
   const msg = String(text || '').trim();
   if (!msg) return null;
-  const tempId = `tmp-${Date.now()}-${state.outgoingTempSeq++}`;
+  const tempId = fixedTempId || `tmp-${Date.now()}-${state.outgoingTempSeq++}`;
+  if (getChatMessages(chatId).some(row => row?.tempId === tempId)) return tempId;
   getChatMessages(chatId).push({
     from: 'out',
     text: msg,
     tempId,
+    deliveryState: fixedTempId ? 'queued' : '',
     firstTick: false,
     secondTick: false,
     unread: false,
@@ -1183,10 +1191,12 @@ export function authorizeSession({
 } = {}) {
   const localDemo = Boolean(isLocalDemo && isLocalPreviewHost());
   state.session.isAuthorized = true;
+  state.session.isServerAuthorized = true;
   state.session.isLocalDemo = localDemo;
   state.session.login = login;
   state.session.sessionId = sessionId;
   state.session.storagePwdInMemory = storagePwd;
+  if (!localDemo) offlineSessionSave = offlineSessionSave.then(() => saveOfflineSession(login, sessionId, storagePwd)).catch(() => {});
   persistSession({
     isAuthorized: true,
     isLocalDemo: localDemo,
@@ -1200,6 +1210,17 @@ export function authorizeSession({
   if (onSessionAuthorized) {
     onSessionAuthorized();
   }
+}
+
+export function unlockOfflineSession({ login, sessionId, storagePwd }) {
+  if (!login || !sessionId || !storagePwd) return false;
+  state.session.isAuthorized = true;
+  state.session.isServerAuthorized = false;
+  state.session.login = login;
+  state.session.sessionId = sessionId;
+  state.session.storagePwdInMemory = storagePwd;
+  authService.setActiveSessionContext({ login, sessionId });
+  return true;
 }
 
 export function isLocalDemoAvailable() {
@@ -1291,7 +1312,7 @@ function resetStateForSignedOut() {
 
 async function tryCloseCurrentSessionOnServer() {
   const currentSessionId = String(state.session.sessionId || '').trim();
-  if (!state.session.isAuthorized || state.session.isLocalDemo || !currentSessionId) return;
+  if (!state.session.isAuthorized || state.session.isLocalDemo || !currentSessionId || !authService.ws.isSessionReady()) return;
 
   try {
     await authService.closeSession(currentSessionId);
@@ -1305,8 +1326,14 @@ async function tryCloseCurrentSessionOnServer() {
   }
 }
 
-export async function terminateCurrentSession({ infoMessage = '', closeServerSession = false, notifySessionReset = true } = {}) {
+export async function terminateCurrentSession({ infoMessage = '', closeServerSession = false, notifySessionReset = true, fromOtherTab = false } = {}) {
   const signedOutLogin = String(state.session.login || '').trim();
+  const signedOutSessionId = String(state.session.sessionId || '').trim();
+  await offlineSessionSave.catch(() => {});
+  await deleteOfflineSession(signedOutLogin, signedOutSessionId).catch(() => {});
+  if (!fromOtherTab && signedOutLogin && signedOutSessionId) {
+    try { localStorage.setItem('shine-ui-session-ended-v1', JSON.stringify({ login: signedOutLogin, sessionId: signedOutSessionId, at: Date.now() })); } catch {}
+  }
   await setDmPreviewSession(null).catch(() => {});
   if (closeServerSession) {
     await tryCloseCurrentSessionOnServer();
@@ -1324,15 +1351,20 @@ export async function terminateCurrentSession({ infoMessage = '', closeServerSes
   if (infoMessage) {
     state.startHint = infoMessage;
   }
-  try {
-    await authService.reconnect(state.entrySettings.shineServer);
-  } catch {
-    // ignore reconnect errors on sign out
-  }
   if (notifySessionReset && onSessionReset) {
     onSessionReset();
   }
 }
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('storage', (event) => {
+  if (event.key !== 'shine-ui-session-ended-v1' || !event.newValue) return;
+  try {
+    const ended = JSON.parse(event.newValue);
+    if (String(ended.login || '').toLowerCase() !== String(state.session.login || '').toLowerCase()
+      || ended.sessionId !== state.session.sessionId) return;
+    void terminateCurrentSession({ fromOtherTab: true, closeServerSession: false });
+  } catch { /* ignore malformed event */ }
+});
 
 export async function closeCurrentSessionAndSignOut({ infoMessage = '' } = {}) {
   await terminateCurrentSession({ infoMessage, closeServerSession: true });

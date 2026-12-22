@@ -2357,6 +2357,9 @@
       "channels_empty": "This user has no channels or subscriptions yet."
     },
     "chat_view": {
+      "offline_edit_unavailable": "Connect to the server to edit a message.",
+      "offline_file_unavailable": "Connect to the server to send a file.",
+      "offline_cancel": "Cancel sending",
       "security_notice": {
         "title": "Private chat security",
         "zero_knowledge_label": "Zero-Knowledge Architecture:",
@@ -4656,6 +4659,10 @@
     "dm_unread_few": "{count} unread messages"
   },
   "remaining": {
+    "offline_shell": {
+      "ready": "The app is saved for offline use.",
+      "failed": "Offline setup could not finish. Keep the app open while connected to the internet and try again."
+    },
     "share": {
       "error_session": "Session changed. Sending cancelled.",
       "choose": "Choose recipient",

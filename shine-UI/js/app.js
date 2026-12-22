@@ -46,6 +46,7 @@ import {
   authService,
   addAppLogEntry,
   authorizeSession,
+  unlockOfflineSession,
   hydrateMessagesFromStore,
   isSessionInvalidError,
   refreshSessions,
@@ -65,6 +66,10 @@ import {
   hasUrlEntrySettingsOverride,
   setContacts,
 } from './state.js';
+import { loadOfflineSession } from './services/offline-session.js';
+import { loadEncryptedUserSecrets } from './services/key-vault.js';
+import { drainDmOutbox, hydrateDmOutbox } from './services/dm-outbox.js';
+import { prepareOfflineShell } from './services/offline-shell.js';
 
 
 import * as startView from './pages/start-view.js?v=20261104';
@@ -281,6 +286,7 @@ function stopChannelsPrefetch() {
   channelsPrefetchTimerId = null;
 }
 let sessionRuntimeStarted = false;
+let pwaPushStarted = false;
 let connectionState = '';
 let connectionStatusText = '';
 let connectionRetryBannerEl = null;
@@ -1545,6 +1551,9 @@ function renderApp() {
     }
 
     screenEl.append(screen);
+    // Первый экран уже смонтирован. Доступ к нему не зависит от Ping или WebSocket:
+    // при запуске без сети заставка иначе навсегда закрывает локальные данные.
+    finishInitialConnectionSplash();
     if (!window.__SHINE_STARTUP_MARKS__?.marks.some(item => item.name === 'first_dom_render')) {
       window.__SHINE_STARTUP_MARKS__?.mark('first_dom_render');
     }
@@ -1614,20 +1623,32 @@ async function tryAutoLogin() {
   }
 }
 
+async function tryOfflineUnlock() {
+  const { login, sessionId } = state.session;
+  if (!login || !sessionId || state.session.isLocalDemo) return false;
+  try {
+    const saved = await loadOfflineSession(login, sessionId);
+    if (!saved?.storagePwd) return false;
+    await loadEncryptedUserSecrets(login, saved.storagePwd);
+    unlockOfflineSession(saved);
+    await hydrateMessagesFromStore();
+    await hydrateDmOutbox().catch(() => {});
+    renderApp();
+    return true;
+  } catch (error) {
+    addAppLogEntry({ level: 'warn', source: 'offline-session', message: 'Локальный вход недоступен',
+      details: { error: error?.message || 'unknown' } });
+    return false;
+  }
+}
+
 async function ensureSessionRuntimeStarted() {
   if (state.session.isLocalDemo) return;
   if (!state.session.isAuthorized || sessionRuntimeStarted) return;
   sessionRuntimeStarted = true;
 
-  if (!isLocalPreviewHost()) {
-    await initPwaPush({
-      authService,
-      onLog: (entry) => addAppLogEntry(entry),
-    });
-  }
-
   startConnectionMonitor();
-  startChannelsPrefetch();
+  if (state.session.isServerAuthorized) startChannelsPrefetch();
 
   if (reconnectIntervalId) {
     window.clearInterval(reconnectIntervalId);
@@ -1636,7 +1657,7 @@ async function ensureSessionRuntimeStarted() {
   reconnectIntervalId = window.setInterval(async () => {
     if (!state.session.isAuthorized) return;
     if (!isReconnectAllowedNow()) return;
-    if (wsIsOpen()) return;
+    if (wsIsOpen() && authService.ws.isSessionReady()) return;
 
     try {
       await authService.ws.open();
@@ -1689,6 +1710,7 @@ async function init() {
     checkShareOwner('');
     keyRotationRouteLock = false;
     sessionRuntimeStarted = false;
+    pwaPushStarted = false;
     stopChannelsPrefetch();
     startConnectionMonitor();
     clearKeepAliveEntries();
@@ -1704,6 +1726,12 @@ async function init() {
   });
 
   setSessionAuthorizedHandler(() => {
+    void hydrateDmOutbox().then(() => drainDmOutbox()).catch(() => {});
+    if (!isLocalPreviewHost() && !pwaPushStarted) {
+      pwaPushStarted = true;
+      void initPwaPush({ authService, onLog: entry => addAppLogEntry(entry) }).catch(() => { pwaPushStarted = false; });
+    }
+    startChannelsPrefetch();
     void ensureSessionRuntimeStarted();
     void processPendingCallPushActionIfPossible();
     void redirectToActiveKeyRotationIfNeeded();
@@ -2093,8 +2121,24 @@ async function init() {
   await languageReady;
   const shareError = await shareReady;
   if (shareError) showToast(t(`remaining.share.error_${shareError}`), { kind: 'error' });
-  if ('serviceWorker' in navigator && !isLocalPreviewHost()) {
-    void navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/', type: 'module', updateViaCache: 'none' }).catch(error => console.warn('Share worker registration failed', error));
+  if ('serviceWorker' in navigator) {
+    void prepareOfflineShell(CURRENT_BUILD_HASH)
+      .then(() => {
+        window.__SHINE_OFFLINE_READY__ = true;
+        const noticeKey = 'shine-offline-ready-notified-build';
+        let notified = false;
+        try { notified = localStorage.getItem(noticeKey) === CURRENT_BUILD_HASH; } catch {}
+        if (!notified) {
+          showToast(t('remaining.offline_shell.ready'), { kind: 'success' });
+          try { localStorage.setItem(noticeKey, CURRENT_BUILD_HASH); } catch {}
+        }
+      })
+      .catch(error => {
+        window.__SHINE_OFFLINE_READY__ = false;
+        addAppLogEntry({ level: 'warn', source: 'offline-shell', message: 'Не удалось сохранить приложение для автономной работы',
+          details: { error: error?.message || 'unknown' } });
+        showToast(t('remaining.offline_shell.failed'), { kind: 'error' });
+      });
   }
 
   // Важно: сначала всегда отрисовываем UI (чтобы не было "чёрного экрана"),
@@ -2106,6 +2150,8 @@ async function init() {
 
   void (async () => {
     try {
+      if (!hasUrlEntrySettingsOverride()) await tryOfflineUnlock();
+      void ensureSessionRuntimeStarted();
       let urlEntrySettingsReady = true;
       try {
         await applyUrlServerLoginOverrideIfNeeded();
@@ -2133,7 +2179,7 @@ async function init() {
       if (initialNotificationOpenPayload) {
         await handleNotificationClick(initialNotificationOpenPayload);
       }
-      await hydrateMessagesFromStore();
+      if (state.session.isAuthorized) await hydrateMessagesFromStore();
       if (!state.session.isLocalDemo) {
         startConnectionMonitor();
         startPeriodicUiVersionCheck();

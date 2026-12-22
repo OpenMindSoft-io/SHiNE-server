@@ -2,8 +2,110 @@ import { saveShare } from './js/services/share-inbox.js';
 import { resolveDmPushPreview } from './js/services/dm-preview-worker.js';
 import { isDmPreviewHidden, saveDmPreviewDiagnostics, getDmPreviewSession } from './js/services/dm-preview-settings.js';
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+const SHINE_SHELL_BUILD = 'source';
+const SHINE_SHELL_PREFIX = 'shine-app-shell-';
+const SHINE_SHELL_CACHE = SHINE_SHELL_PREFIX + SHINE_SHELL_BUILD;
+const SHINE_READY_KEY = '/__shine/offline-ready';
+
+async function cacheShell() {
+  const manifestResponse = await fetch('/offline-assets.json', { cache: 'no-store' });
+  if (!manifestResponse.ok) throw new Error('OFFLINE_MANIFEST_UNAVAILABLE');
+  const manifest = await manifestResponse.json();
+  if (!Array.isArray(manifest.assets) || manifest.version !== SHINE_SHELL_BUILD) throw new Error('OFFLINE_MANIFEST_VERSION');
+  const cache = await caches.open(SHINE_SHELL_CACHE);
+  const shell = await fetch('/', { cache: 'no-store' });
+  if (!shell.ok || !shell.headers.get('content-type')?.includes('text/html')) throw new Error('OFFLINE_SHELL_UNAVAILABLE');
+  const html = await shell.clone().text();
+  if (!html.includes(`window.__SHINE_BUILD_HASH__ = '${SHINE_SHELL_BUILD}'`)) throw new Error('OFFLINE_SHELL_VERSION');
+  await cache.put('/', shell);
+  await cache.put('/offline-assets.json', new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/json' } }));
+  // Готовим полный комплект в install: это работает даже если app.js не успел
+  // запуститься на открытой странице. Маркер ставится лишь после всех файлов.
+  for (let index = 0; index < manifest.assets.length; index += 8) {
+    await Promise.all(manifest.assets.slice(index, index + 8).map(async path => {
+      const saved = await cache.match(path);
+      if (saved && !saved.headers.get('content-type')?.includes('text/html')) return;
+      const url = new URL(path, self.location.origin);
+      if (url.origin !== self.location.origin) throw new Error('OFFLINE_ASSET_ORIGIN');
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok || response.type !== 'basic' || response.headers.get('content-type')?.includes('text/html')) throw new Error(`OFFLINE_ASSET_FAILED:${path}`);
+      await cache.put(path, response);
+    }));
+  }
+  await cache.put(SHINE_READY_KEY, new Response(SHINE_SHELL_BUILD));
+}
+
+let preparation;
+function prepareShell() {
+  if (!preparation) preparation = cacheShell().finally(() => { preparation = null; });
+  return preparation;
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil(prepareShell().then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter(name => name.startsWith(SHINE_SHELL_PREFIX) && name !== SHINE_SHELL_CACHE);
+    // Предыдущая версия нужна вкладкам, которые ещё используют её URL ресурсов.
+    await Promise.all(old.slice(0, -1).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+// При пропавшей связи TCP может зависнуть ещё до загрузки index.html.
+async function fetchForLaunch(request) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    return await fetch(request, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let sourceServerAvailable = false;
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  const isNavigation = event.request.mode === 'navigate';
+  const isSpaPath = url.pathname === '/' || url.pathname === '/index.html'
+    || /^\/(?:start|entry-settings|register|topup|devnet-topup|login|profile|profiles|messages|contacts|search|chat|channels|channel|thread|network|notifications|settings|wallet|quene|devices|remote-addblock-session|SHiNE|user)(?:\/|$)/.test(url.pathname);
+  const isAsset = /^(?:\/js\/|\/styles\/|\/img\/|\/assets\/|\/manifest\.webmanifest$)/.test(url.pathname);
+  if (!isAsset && !(isNavigation && isSpaPath)) return;
+  event.respondWith((async () => {
+    const active = await caches.open(SHINE_SHELL_CACHE);
+    if (isNavigation) {
+      try {
+        const fresh = await fetchForLaunch(event.request);
+        if (fresh.ok && fresh.headers.get('content-type')?.includes('text/html')) {
+          sourceServerAvailable = true;
+          return fresh;
+        }
+      } catch { /* offline: use the last complete shell */ }
+      sourceServerAvailable = false;
+      const shell = await active.match('/');
+      if (shell && await active.match(SHINE_READY_KEY)) return shell;
+      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SHiNE</title><p>Для первого автономного запуска откройте SHiNE с подключением к интернету и дождитесь завершения загрузки приложения.</p><p>To finish offline setup, open SHiNE with an internet connection and wait for the app download to complete.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    // В исходниках нет уникальной версии на каждую правку.
+    if (SHINE_SHELL_BUILD === 'source' && sourceServerAvailable && self.navigator.onLine) {
+      try {
+        const fresh = await fetchForLaunch(event.request);
+        if (fresh.ok && !fresh.headers.get('content-type')?.includes('text/html')) return fresh;
+      } catch { /* use the installed source snapshot */ }
+    }
+    const saved = await active.match(event.request, { ignoreSearch: SHINE_SHELL_BUILD === 'source' });
+    if (saved) return saved;
+    for (const name of (await caches.keys()).filter(key => key.startsWith(SHINE_SHELL_PREFIX))) {
+      const older = await (await caches.open(name)).match(event.request);
+      if (older) return older;
+    }
+    return fetch(event.request);
+  })());
+});
 self.__shineStoppedCalls = self.__shineStoppedCalls || new Map();
 self.__shineDmPushQueues = self.__shineDmPushQueues || new Map();
 
@@ -26,6 +128,15 @@ self.addEventListener('message', (event) => {
   const data = event?.data || {};
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (data.type === 'SHINE_OFFLINE_STATUS') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(SHINE_SHELL_CACHE);
+      if (data.build === SHINE_SHELL_BUILD && !await cache.match(SHINE_READY_KEY)) {
+        await prepareShell().catch(() => {});
+      }
+      event.ports?.[0]?.postMessage({ build: SHINE_SHELL_BUILD,
+        ready: Boolean(await cache.match(SHINE_READY_KEY)) });
+    })());
   } else if (data.type === 'SHINE_DM_READ') {
     event.waitUntil(clearDirectMessageNotification(data.toLogin, data.fromLogin, data.latestSeenVersionMs));
   }

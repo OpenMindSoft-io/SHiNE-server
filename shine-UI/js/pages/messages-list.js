@@ -1,4 +1,4 @@
-import { readDmListSnapshot, writeDmListSnapshot } from '../services/dm-list-snapshot.js';
+import { hydrateDmListSnapshot, readDmListSnapshot, writeDmListSnapshot } from '../services/dm-list-snapshot.js';
 import { accountTypeLabelKey } from '../services/account-voting.js';
 import { t, th } from '../i18n/index.js';
 import {
@@ -699,6 +699,11 @@ function renderRow(item) {
   chrome?.setTopbar(chatHeader.head);
   screen.append(list, rowMenuAnchor);
   if (lastItems) renderList();
+  else void hydrateDmListSnapshot(login).then(items => {
+    if (disposed || !items || lastItems) return;
+    lastItems = items;
+    renderList();
+  });
   loadList();
 
   // Закрепили или выключили звук (здесь же или в чате) – список перестраивается из кэша сервера.

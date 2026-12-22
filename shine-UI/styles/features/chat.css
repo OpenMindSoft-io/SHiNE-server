@@ -1342,6 +1342,15 @@
 .dm-chat-screen .bubble-status--read { color: var(--action); }
 .dm-chat-screen .bubble-status--failed { color: var(--danger); }
 .dm-chat-screen .bubble-delivery-note { clear: both; }
+.dm-chat-screen .bubble-queued-cancel {
+  display: block;
+  clear: both;
+  margin-top: 6px;
+  padding: 2px 0;
+  color: var(--text-secondary);
+  font-size: .75rem;
+  text-decoration: underline;
+}
 /* Срок вложения и время — в одной строке; не влезают — время переносится под срок. */
 .dm-chat-screen .dm-attachment-expiry { float: left; line-height: 1rem; }
 .dm-chat-screen .dm-attachment-expiry ~ .bubble-meta { margin-top: 6px; }

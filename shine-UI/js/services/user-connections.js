@@ -2,6 +2,7 @@ import { t } from '../i18n/index.js';
 import { authService, state } from '../state.js';
 import { loadProfileSnapshot } from './user-profile-params.js';
 import { buildAvatarInitials as buildAvatarInitialsFromComponent } from '../components/avatar-image.js';
+import { readOfflineData, writeOfflineData } from './offline-data-store.js';
 
 function normalizeLogin(value) {
   return String(value || '').trim();
@@ -236,51 +237,65 @@ export async function loadUserProfileCard(login) {
   const cleanLogin = normalizeLogin(login);
   if (!cleanLogin) throw new Error('Пустой login');
 
-  const [user, snapshot] = await Promise.all([
-    authService.getUser(cleanLogin),
-    loadProfileSnapshot(cleanLogin),
-  ]);
+  const cacheKey = `profile-card|${cleanLogin.toLowerCase()}`;
+  if (!authService.ws.isSessionReady()) {
+    const saved = await readOfflineData(cacheKey).catch(() => null);
+    if (saved?.data) return saved.data;
+  }
 
-  if (!user?.exists) throw new Error(t('remaining.connections.user_not_found'));
+  try {
+    const [user, snapshot] = await Promise.all([
+      authService.getUser(cleanLogin),
+      loadProfileSnapshot(cleanLogin),
+    ]);
 
-  const canonicalLogin = normalizeLogin(user.login || cleanLogin);
-  const fields = toFieldMap(snapshot);
-  const toggles = toToggleMap(snapshot);
+    if (!user?.exists) throw new Error(t('remaining.connections.user_not_found'));
 
-  return {
-    login: canonicalLogin,
-    blockchainName: normalizeLogin(user.blockchainName),
-    firstName: fields.first_name || '',
-    lastName: fields.last_name || '',
-    city: fields.city || '',
-    address: fields.address || '',
-    web: fields.web || '',
-    phone: fields.phone || '',
-    about: fields.about || '',
-    spiritualPath: fields.spiritual_path || '',
-    accountRole: String(snapshot?.accountRole || '').trim().toLowerCase(),
-    accountType: snapshot?.accountType ?? null,
-    shineStatus: String(snapshot?.shineStatus || '').trim().toLowerCase(),
-    // Compatibility aliases for older graph/card consumers; values come only from the new profile schema.
-    official: String(snapshot?.accountRole || '').trim().toLowerCase() === 'primary',
-    shine: String(snapshot?.shineStatus || '').trim().toLowerCase() === 'shining',
-    stats: {
-      ownedPublicChannelsCount: Number(user.ownedPublicChannelsCount || 0),
-      followingChannelsCount: Number(user.followingChannelsCount || 0),
-      friendsCount: Number(user.friendsCount || 0),
-      closeFriendsCount: Number(user.closeFriendsCount || 0),
-      primaryReceivedCount: Number(user.primaryConfirmationsReceivedCount || 0),
-      primaryGivenCount: Number(user.primaryConfirmationsGivenCount || 0),
-      shineReceivedCount: Number(user.shineConfirmationsReceivedCount || 0),
-      shineGivenCount: Number(user.shineConfirmationsGivenCount || 0),
-    },
-    avatar: snapshot?.avatar?.source
-      ? {
-        ar: String(snapshot.avatar.txId || snapshot.avatar.ar || '').trim(),
-        pr: String(snapshot?.avatar?.pr || '').trim(),
-      }
-      : null,
-  };
+    const canonicalLogin = normalizeLogin(user.login || cleanLogin);
+    const fields = toFieldMap(snapshot);
+    const toggles = toToggleMap(snapshot);
+
+    const card = {
+      login: canonicalLogin,
+      blockchainName: normalizeLogin(user.blockchainName),
+      firstName: fields.first_name || '',
+      lastName: fields.last_name || '',
+      city: fields.city || '',
+      address: fields.address || '',
+      web: fields.web || '',
+      phone: fields.phone || '',
+      about: fields.about || '',
+      spiritualPath: fields.spiritual_path || '',
+      accountRole: String(snapshot?.accountRole || '').trim().toLowerCase(),
+      accountType: snapshot?.accountType ?? null,
+      shineStatus: String(snapshot?.shineStatus || '').trim().toLowerCase(),
+      // Compatibility aliases for older graph/card consumers; values come only from the new profile schema.
+      official: String(snapshot?.accountRole || '').trim().toLowerCase() === 'primary',
+      shine: String(snapshot?.shineStatus || '').trim().toLowerCase() === 'shining',
+      stats: {
+        ownedPublicChannelsCount: Number(user.ownedPublicChannelsCount || 0),
+        followingChannelsCount: Number(user.followingChannelsCount || 0),
+        friendsCount: Number(user.friendsCount || 0),
+        closeFriendsCount: Number(user.closeFriendsCount || 0),
+        primaryReceivedCount: Number(user.primaryConfirmationsReceivedCount || 0),
+        primaryGivenCount: Number(user.primaryConfirmationsGivenCount || 0),
+        shineReceivedCount: Number(user.shineConfirmationsReceivedCount || 0),
+        shineGivenCount: Number(user.shineConfirmationsGivenCount || 0),
+      },
+      avatar: snapshot?.avatar?.source
+        ? {
+          ar: String(snapshot.avatar.txId || snapshot.avatar.ar || '').trim(),
+          pr: String(snapshot?.avatar?.pr || '').trim(),
+        }
+        : null,
+    };
+    void writeOfflineData(cacheKey, card).catch(() => {});
+    return card;
+  } catch (error) {
+    const saved = await readOfflineData(cacheKey).catch(() => null);
+    if (saved?.data) return saved.data;
+    throw error;
+  }
 }
 
 export async function loadRelationsForPair({ currentLogin, targetLogin }) {

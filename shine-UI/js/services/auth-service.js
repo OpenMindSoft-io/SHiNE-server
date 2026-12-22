@@ -1818,6 +1818,7 @@ export class AuthService {
   }
 
   async addBlockSigned({ login, storagePwd, msgType, msgSubType, msgVersion = 1, bodyBytes, channelSlug = '', _skipHeaderEnsure = false }) {
+    if (!this.ws.isSessionReady()) throw new Error('Для публикации нужно подключение к серверу');
     const cleanLogin = (login || '').trim();
     if (!cleanLogin) throw new Error('Missing login for AddBlock');
     if (!storagePwd) throw new Error('Missing storagePwd for AddBlock signing');
@@ -2850,6 +2851,7 @@ export class AuthService {
   }
 
   async sendMessagePair({ incomingBlobB64, outgoingBlobB64 }) {
+    if (!this.ws.isSessionReady()) throw new Error('Для отправки сообщения нужно подключение к серверу');
     const body = { incomingBlobB64, outgoingBlobB64 };
     const response = await this.ws.request('SendMessagePair', body);
     if (response.status !== 200) throw opError('SendMessagePair', response);
@@ -2865,6 +2867,7 @@ export class AuthService {
     nonce,
     revisionTimeMs = 0,
     reencryptedAtMs = 0,
+    prepareOnly = false,
   }) {
     const cleanFromLogin = this.normalizeDmLogin(login);
     const cleanToLogin = this.normalizeDmLogin(toLogin);
@@ -2923,10 +2926,9 @@ export class AuthService {
       bodyBytes: outgoingEncryptedBodyBytes,
     });
 
-    const payload = await this.sendMessagePair({
-      incomingBlobB64: bytesToBase64(incomingBlock),
-      outgoingBlobB64: bytesToBase64(outgoingBlock),
-    });
+    const pair = { incomingBlobB64: bytesToBase64(incomingBlock), outgoingBlobB64: bytesToBase64(outgoingBlock) };
+    if (prepareOnly) return { pair, localBaseKey: dmBaseKey({ toLogin: cleanToLogin, fromLogin: cleanFromLogin, timeMs: normalizedTimeMs, nonce: normalizedNonce }) };
+    const payload = await this.sendMessagePair(pair);
     return {
       ...payload,
       localIncomingBlobB64: bytesToBase64(incomingBlock),

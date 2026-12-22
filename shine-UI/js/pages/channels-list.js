@@ -22,6 +22,7 @@ import { createTopBarFilterTitle } from '../components/topbar-filter-title.js';
 import { parseDmTechBlocks } from '../services/dm-tech-blocks.js';
 import { rememberChannelPosition, readChannelPosition, restoreChannelPosition } from '../services/channel-view-state.js';
 import { pageDataAge } from '../services/page-data-cache.js';
+import { readOfflineData, writeOfflineData } from '../services/offline-data-store.js';
 import { toPrettyPath } from '../router.js';
 import { prefetchChannelPage } from './channel-view.js';
 
@@ -602,6 +603,15 @@ function renderListContent({ screen, container, listState, navigate, refreshFeed
 async function loadFeedAndRender({ screen, listState, contentEl, navigate, silent = false }) {
   if (listState.disposed) return;
   const seq = ++listState.loadSeq;
+  if (state.session.isAuthorized && !state.channelsFeed && listState.viewMode !== CHANNELS_VIEW_DELETED) {
+    const key = `channels-feed|${String(state.session.login || '').trim().toLowerCase()}`;
+    const saved = await readOfflineData(key).catch(() => null);
+    if (listState.disposed || seq !== listState.loadSeq) return;
+    if (saved?.data) {
+      const groups = mapApiFeed(saved.data, listState.notificationsState, null);
+      setChannelsFeed(saved.data, groups.index);
+    }
+  }
   // Уже загруженный список показываем сразу и тихо обновляем; заглушка – только при долгой первой загрузке.
   if (!silent && state.session.isAuthorized && state.channelsFeed && listState.viewMode !== CHANNELS_VIEW_DELETED) {
     listState.channels = toListModel(mapApiFeed(state.channelsFeed, listState.notificationsState, null));
@@ -659,6 +669,7 @@ async function loadFeedAndRender({ screen, listState, contentEl, navigate, silen
 
     const feed = await authService.listSubscriptionsFeed(state.session.login, 200);
     if (listState.disposed || seq !== listState.loadSeq) return;
+    void writeOfflineData(`channels-feed|${String(state.session.login || '').trim().toLowerCase()}`, feed).catch(() => {});
 
     // FEATURE DISABLED: personal Diary is intentionally hidden from the Channels UI.
     // The server/API implementation is preserved so the feature can be restored later.

@@ -68,7 +68,7 @@ import {
 } from '../services/shine-routes.js';
 import { findPublicChannelByName } from '../services/public-channel-route-resolution.js';
 import { parseDmTechBlocks } from '../services/dm-tech-blocks.js';
-import { dropPageData, readPageData, writePageData } from '../services/page-data-cache.js';
+import { dropPageData, hydratePageData, readPageData, writePageData } from '../services/page-data-cache.js';
 import { sortedChannelPublications, compareShineBlockOrder, compareMessageTimeOrder } from '../services/channel-message-ordinals.js';
 import { scrollNodeIntoContainer } from '../services/scroll-utils.js';
 
@@ -3180,6 +3180,8 @@ export function render({ navigate, route, chrome }) {
     if (!hadContent) clearContent();
     showStatus('');
     const cacheKey = window.location.pathname;
+    if (!hadContent) await hydratePageData('channel', cacheKey);
+    if (disposed || seq !== refreshSeq) return;
     // При возврате на канал сразу показываем прошлую загрузку, без заглушки и пустого кадра.
     const cached = hadContent ? null : readPageData('channel', cacheKey);
     let shown = hadContent;

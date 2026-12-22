@@ -1,4 +1,5 @@
 import { invalidateDmListSnapshot } from '../services/dm-list-snapshot.js';
+import { cancelQueuedDm, queueOfflineDm } from '../services/dm-outbox.js';
 import { familyKind, flagsFromGraph, socialKind, SOCIAL_KINDS, hasKind, applyRelationChoice } from '../services/relation-kinds.js';
 import { accountTypeLabelKey } from '../services/account-voting.js';
 import { shareForChat, finishShare, isShareSending, setShareSending } from '../services/share-flow.js';
@@ -1242,6 +1243,18 @@ function renderLog(
 
     bubble.append(metaNode);
 
+    if (msg?.deliveryState === 'queued' && msg?.tempId && !authService.ws.isSessionReady()) {
+      const cancel = document.createElement('button');
+      cancel.type = 'button';
+      cancel.className = 'ui-button bubble-queued-cancel';
+      cancel.textContent = t('screens.chat_view.offline_cancel');
+      cancel.addEventListener('click', async event => {
+        event.stopPropagation();
+        if (await cancelQueuedDm(msg.tempId)) renderChatLog({ scrollMode: 'preserve', markAsRead: false });
+      });
+      bubble.append(cancel);
+    }
+
     const deliveryNote = resolveDeliveryNote(msg);
     if (deliveryNote) {
       const deliveryNoteNode = document.createElement('div');
@@ -2234,6 +2247,25 @@ export function render({ navigate, route, chrome }) {
       ? `${String(editing?.prefixText || '')}${text}`
       : `${replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : ''}${text}`;
 
+    if (!state.session.isServerAuthorized || !authService.ws.isSessionReady()) {
+      if (editing) {
+        showToast(t('screens.chat_view.offline_edit_unavailable'), { kind: 'error' });
+        if (input) input.value = text;
+        return;
+      }
+      try {
+        const queued = await queueOfflineDm(chatId, finalText);
+        addOutgoingPendingMessage(chatId, text, queued.id);
+        window.dispatchEvent(new CustomEvent('shine-chat-messages-updated', { detail: { chatId } }));
+        if (replying) cancelReplyMode({ restoreDraft: false });
+        renderChatLog({ scrollMode: 'latest', markAsRead: false });
+      } catch (error) {
+        if (input) input.value = text;
+        showToast(actionErrorText(t('screens.chat_view.text_071'), error), { kind: 'error' });
+      }
+      return;
+    }
+
     // A new outgoing message immediately ends the visual "Новые сообщения" section.
     // Do this before awaiting the server: the divider is a UI-session marker, not a
     // delivery/read receipt indicator. Editing an existing message does not clear it.
@@ -2339,6 +2371,7 @@ export function render({ navigate, route, chrome }) {
   };
 
   const sendFileAttachmentMessage = async (attachmentsInput, caption = '', onAccepted = null) => {
+    if (!authService.ws.isSessionReady()) throw new Error(t('screens.chat_view.offline_file_unavailable'));
     const attachments = (Array.isArray(attachmentsInput) ? attachmentsInput : [attachmentsInput]).filter(Boolean);
     if (!attachments.length) return;
     if (attachments.length > DM_MAX_ATTACHMENTS_PER_MESSAGE) {

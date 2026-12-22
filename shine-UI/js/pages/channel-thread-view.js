@@ -45,7 +45,7 @@ import { loadProfileSnapshot, profileDisplayName } from '../services/user-profil
 import { extractLoginFromBlockchainName, formatChannelAddress, makeProfileRoute, makeShineChannelRoute, makeShineChannelShortRoute, makeShineMessageRoute, isPublicChannelType, matchesPublicChannelName } from '../services/shine-routes.js';
 import { findPublicChannelByName } from '../services/public-channel-route-resolution.js';
 import { parsePublicationOrdinal, publicationAtOrdinal, ordinalForPublication } from '../services/channel-message-ordinals.js';
-import { dropPageData, pageDataAge, readPageData, writePageData } from '../services/page-data-cache.js';
+import { dropPageData, hydratePageData, pageDataAge, readPageData, writePageData } from '../services/page-data-cache.js';
 import { scrollNodeIntoContainer } from '../services/scroll-utils.js';
 
 export const pageMeta = { id: 'channel-thread-view', get title() { return t('screens.channel_thread_view.text_001'); }, shellMode: { scrollbar: 'hidden', topFade: false, contentUnderTopbar: false, contentWidth: 'wide' } };
@@ -2184,6 +2184,8 @@ export function render({ navigate, route, chrome }) {
     }
 
     const cacheKey = window.location.pathname;
+    if (!hadContent) await hydratePageData('thread', cacheKey);
+    if (disposed || seq !== refreshSeq) return;
     // При возврате к обсуждению сразу показываем прошлую загрузку, без заглушки и пустого кадра.
     const cached = hadContent ? null : readPageData('thread', cacheKey);
     let shown = hadContent;

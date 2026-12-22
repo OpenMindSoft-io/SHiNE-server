@@ -72,7 +72,7 @@
       }());
     </script>
     <script>
-window.__SHINE_BUILD_HASH__ = '20261119-graph-v4c';
+window.__SHINE_BUILD_HASH__ = 'source';
       window.__SHINE_CLIENT_VERSION__ = '1.21.29';
     </script>
     <script>
@@ -551,6 +551,7 @@ window.__SHINE_BUILD_HASH__ = '20261119-graph-v4c';
             console.warn('boot error overlay failed', error);
           }
         };
+        window.__SHINE_SHOW_BOOT_ERROR__ = show;
         window.addEventListener('error', (e) => {
           // После запуска приложения ошибки обрабатывает единый client-error-reporter.
           if (window.__SHINE_APP_ERROR_HANDLERS_READY__ === true) return;
@@ -579,20 +580,20 @@ window.__SHINE_BUILD_HASH__ = '20261119-graph-v4c';
       }());
     </script>
     <script>
-      (async function attachAppWithBuildHash() {
-        const isLocalPreview = ['localhost', '127.0.0.1', '::1'].includes(String(window.location.hostname || '').toLowerCase());
-        if (isLocalPreview && 'serviceWorker' in navigator) {
-          try {
-            const registrations = await navigator.serviceWorker.getRegistrations();
-            await Promise.all(registrations.map((registration) => registration.unregister()));
-          } catch {}
-        }
+      (function attachAppWithBuildHash() {
         const v = encodeURIComponent(window.__SHINE_BUILD_HASH__ || 'dev');
         window.__SHINE_STARTUP_MARKS__?.mark('main_js_requested');
         const script = document.createElement('script');
         script.type = 'module';
-        script.src = isLocalPreview ? `./js/app.js?v=${v}&local=${Date.now()}` : `./js/app.js?v=${v}`;
+        script.src = `./js/app.js?v=${v}`;
         document.body.appendChild(script);
+        window.setTimeout(() => {
+          if (document.getElementById('app-screen')?.childElementCount) return;
+          window.__SHINE_SHOW_BOOT_ERROR__?.('startup_timeout', 'Экран приложения не появился за 20 секунд.', {
+            kind: 'startup_timeout',
+            message: `build=${window.__SHINE_BUILD_HASH__ || 'unknown'} online=${navigator.onLine} worker=${Boolean(navigator.serviceWorker?.controller)}`,
+          });
+        }, 20_000);
       }());
     </script>
   </body>
