@@ -35,7 +35,7 @@ const MANIFEST_SCHEME = 'SHINE-DM-CHUNKED-AES-256-GCM';
 const R2_MANIFEST_VERSION = 3;
 const R2_MANIFEST_SCHEME = 'SHINE-DM-R2-AES-256-GCM';
 const DM_R2_OBJECT_MAX_BYTES = DM_FILE_CHUNK_BYTES + 16;
-const DM_R2_FILE_MAX_BYTES = 500 * 1024 * 1024;
+export const DM_R2_FILE_MAX_BYTES = 500 * 1024 * 1024;
 const ROOT_IV_TOKEN = 0xffffffffffffffffn;
 const PAGE_IV_BASE = 0x8000000000000000n;
 const encoder = new TextEncoder();
@@ -141,29 +141,30 @@ async function createUploadContext({ login, sessionId, wsUrl }) {
   const cleanSessionId = String(sessionId || '').trim();
   if (!cleanLogin || !cleanSessionId) throw new Error('Нет активной пользовательской сессии');
   const sessionMaterial = await loadSessionMaterial(cleanLogin, cleanSessionId);
-  if (!sessionMaterial?.sessionPrivPkcs8) {
-    throw new Error('На устройстве нет сохранённого session key для загрузки файла');
-  }
-  if (sessionMaterial.sessionId && String(sessionMaterial.sessionId) !== cleanSessionId) {
-    throw new Error('Сохранённый session key относится к другой сессии');
+  let privateKey;
+  try {
+    if (!sessionMaterial?.sessionPrivPkcs8) throw new Error('Нет ключа сессии');
+    if (sessionMaterial.sessionId && String(sessionMaterial.sessionId) !== cleanSessionId) {
+      throw new Error('Ключ относится к другой сессии');
+    }
+    privateKey = await importPkcs8Ed25519(sessionMaterial.sessionPrivPkcs8);
+  } catch (cause) {
+    throw Object.assign(new Error('Недоступен ключ сессии для загрузки файла', { cause }),
+      { permanent: true, code: 'DM_SENDER_KEY' });
   }
   return {
     owner: String(login).trim().toLowerCase(),
     sessionId: cleanSessionId,
     serverBase: wsUrlToHttpBase(wsUrl),
-    privateKey: await importPkcs8Ed25519(sessionMaterial.sessionPrivPkcs8),
+    privateKey,
   };
 }
 
-async function uploadEncryptedObject(bytes, context) {
-  const payload = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || 0);
-  if (payload.byteLength < 16 || payload.byteLength > DM_R2_OBJECT_MAX_BYTES) {
-    throw new Error('Зашифрованный объект DM превышает лимит R2');
-  }
-  const fileId = bytesToBase58(await sha256Bytes(payload));
+async function prepareObject(context, fileId, size) {
+  context.signal?.throwIfAborted();
   const timeMs = Date.now();
   const signatureB64 = await signBase64(context.privateKey, uploadPreimage({
-    sessionId: context.sessionId, fileId, encryptedSize: payload.byteLength, timeMs,
+    sessionId: context.sessionId, fileId, encryptedSize: size, timeMs,
   }));
   const prepare = await fetch(`${context.serverBase}/api/dm-files/prepare`, {
     method: 'POST',
@@ -173,11 +174,12 @@ async function uploadEncryptedObject(bytes, context) {
       'X-Shine-Time-Ms': String(timeMs),
       'X-Shine-Signature': signatureB64,
     },
-    body: JSON.stringify({ fileId, size: payload.byteLength }),
+    body: JSON.stringify({ fileId, size }),
+    signal: context.signal,
   });
   if (!prepare.ok) {
     const detail = await readErrorMessage(prepare);
-    throw new Error(detail || `R2 DM prepare: HTTP ${prepare.status}`);
+    throw Object.assign(new Error(detail || `R2 DM prepare: HTTP ${prepare.status}`), { status: prepare.status });
   }
   const answer = await prepare.json();
   // Сервер prepare — владелец R2, ссылка нужна лишь для HEAD проверки 412.
@@ -187,14 +189,46 @@ async function uploadEncryptedObject(bytes, context) {
       || fileUrl.hash || !fileUrl.pathname.endsWith(`/${fileId}`)) {
     throw new Error('Сервер вернул некорректный адрес R2');
   }
+  return { answer, url };
+}
+
+// У fetch нет счётчика отправленных байтов. Для браузерной загрузки с прогрессом используем XHR.
+function putWithProgress(answer, payload, signal, report) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const abort = () => xhr.abort();
+    xhr.open('PUT', answer.uploadUrl);
+    for (const [name, value] of Object.entries(answer.requiredHeaders)) xhr.setRequestHeader(name, value);
+    xhr.upload.onprogress = event => report(event.loaded);
+    xhr.onload = () => resolve({
+      status: xhr.status, ok: xhr.status >= 200 && xhr.status < 300, text: async () => xhr.responseText,
+    });
+    xhr.onerror = () => reject(new Error('R2 network error'));
+    xhr.onabort = () => reject(signal?.reason || new DOMException('Aborted', 'AbortError'));
+    xhr.onloadend = () => signal?.removeEventListener('abort', abort);
+    signal?.throwIfAborted();
+    xhr.send(payload);
+    signal?.addEventListener('abort', abort, { once: true });
+  });
+}
+
+async function uploadEncryptedObject(payload, context, fileId, prepared, report) {
+  if (payload.byteLength < 16 || payload.byteLength > DM_R2_OBJECT_MAX_BYTES) {
+    throw new Error('Зашифрованный объект DM превышает лимит R2');
+  }
+  fileId ??= bytesToBase58(await sha256Bytes(payload));
+  const { answer, url } = prepared || await prepareObject(context, fileId, payload.byteLength);
   if (!answer.exists) {
     if (!answer.uploadUrl || !answer.requiredHeaders) throw new Error('Сервер не вернул параметры загрузки R2');
     let result;
     try {
-      result = await fetch(answer.uploadUrl, {
-        method: 'PUT', headers: answer.requiredHeaders, body: payload,
-      });
+      result = report && typeof XMLHttpRequest !== 'undefined'
+        ? await putWithProgress(answer, payload, context.signal, report)
+        : await fetch(answer.uploadUrl, {
+          method: 'PUT', headers: answer.requiredHeaders, body: payload, signal: context.signal,
+        });
     } catch (error) {
+      context.signal?.throwIfAborted();
       throw new Error(`Не удалось загрузить зашифрованные данные в R2: ${error?.message || 'network error'}`);
     }
     if (result.status === 412) {
@@ -205,7 +239,7 @@ async function uploadEncryptedObject(bytes, context) {
       }
     } else if (!result.ok) {
       const detail = await readErrorMessage(result);
-      throw new Error(detail || `Ошибка загрузки зашифрованных данных в R2 (HTTP ${result.status})`);
+      throw Object.assign(new Error(detail || `Ошибка загрузки зашифрованных данных в R2 (HTTP ${result.status})`), { status: result.status });
     }
   }
   if (dmCacheKey(fileId) === `dm:${context.owner}:${fileId}`) {
@@ -265,6 +299,7 @@ export function formatDmFileSize(bytes = 0) {
  */
 export async function encryptAndUploadDmFile({
   file, login, sessionId, wsUrl, kind = 'file', durationMs = 0, onProgress = null,
+  checkpoint = null, saveCheckpoint = null, sourceId = '', signal,
 } = {}) {
   if (!file || typeof file.slice !== 'function') throw new Error('Файл не выбран');
   const fileSize = Number(file.size);
@@ -272,21 +307,50 @@ export async function encryptAndUploadDmFile({
     throw new Error('Максимальный размер личного файла — 500 МиБ');
   }
   const uploadContext = await createUploadContext({ login, sessionId, wsUrl });
-  const fileKey = randomBytes(32);
-  const ivPrefix = randomBytes(4);
+  uploadContext.signal = signal;
+  // Ключ привязан к неизменяемому файлу локальной очереди. В манифест V3 локальные поля не входят.
+  const resume = sourceId && checkpoint?.sourceId === sourceId && checkpoint.fileSize === fileSize
+    && checkpoint.chunkSize === DM_FILE_CHUNK_BYTES ? checkpoint : null;
+  const fileKey = resume ? base64UrlToBytes(resume.key) : randomBytes(32);
+  const ivPrefix = resume ? base64UrlToBytes(resume.prefix) : randomBytes(4);
+  const chunks = resume ? [...resume.chunks] : [];
   const chunkCount = Math.ceil(fileSize / DM_FILE_CHUNK_BYTES);
   const descriptors = [];
   let encryptedTotal = 0;
   try {
     for (let index = 0; index < chunkCount; index += 1) {
+      signal?.throwIfAborted();
       const start = index * DM_FILE_CHUNK_BYTES;
-      const plain = new Uint8Array(await file.slice(start, Math.min(fileSize, start + DM_FILE_CHUNK_BYTES)).arrayBuffer());
+      const end = Math.min(fileSize, start + DM_FILE_CHUNK_BYTES);
+      const prior = chunks[index];
+      // prepare проверяет наличие и длину объекта у владельца R2, в том числе после утраченного ответа PUT.
+      const prepared = prior && await prepareObject(uploadContext, prior.id, end - start + 16);
+      if (prepared?.answer.exists) {
+        descriptors.push({ i: index, id: prior.id, ps: end - start, es: end - start + 16 });
+        encryptedTotal += end - start + 16;
+        onProgress?.({ phase: 'chunks', chunkIndex: index, chunkCount, processedBytes: end, totalBytes: fileSize });
+        continue;
+      }
+      const plain = new Uint8Array(await file.slice(start, end).arrayBuffer());
       const iv = chunkIv(ivPrefix, index);
       const aad = chunkAad(ivPrefix, index);
       let encrypted = null;
       try {
+        const digest = (prior || saveCheckpoint) && bytesToBase58(await sha256Bytes(plain));
+        if (plain.length !== end - start || (prior && prior.digest !== digest)) {
+          throw Object.assign(new Error('Локальный файл изменился. Прикрепите его заново.'), { permanent: true });
+        }
         encrypted = await encryptBytesAesGcm(plain, fileKey, iv, aad);
-        const stored = await uploadEncryptedObject(encrypted, uploadContext);
+        const id = bytesToBase58(await sha256Bytes(encrypted));
+        if (prior && prior.id !== id) throw Object.assign(new Error('Неверные данные загрузки'), { permanent: true });
+        if (!prior && saveCheckpoint) {
+          chunks.push({ id, digest });
+          await saveCheckpoint({ sourceId, fileSize, chunkSize: DM_FILE_CHUNK_BYTES,
+            key: bytesToBase64Url(fileKey), prefix: bytesToBase64Url(ivPrefix), chunks: [...chunks] });
+        }
+        const report = onProgress && (loaded => onProgress({ phase: 'chunks', chunkIndex: index, chunkCount,
+          processedBytes: start + Math.floor(plain.byteLength * loaded / encrypted.byteLength), totalBytes: fileSize }));
+        const stored = await uploadEncryptedObject(encrypted, uploadContext, id, prepared, report);
         descriptors.push({ i: index, id: stored.id, ps: plain.byteLength, es: stored.encryptedSize });
         encryptedTotal += stored.encryptedSize;
         onProgress?.({ phase: 'chunks', chunkIndex: index, chunkCount,

@@ -896,6 +896,10 @@
     background: color-mix(in srgb, var(--accent) 12%, transparent);
   }
 }
+.dm-message-action-btn.dm-message-action-btn--cancel {
+  color: var(--danger);
+}
+
 .dm-message-action-btn--danger {
   color: var(--text-primary);
   background: transparent;

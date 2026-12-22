@@ -67,6 +67,28 @@ const CHEVRON_UP = svg('<path d="m7 14 5-5 5 5"/>', 'dm-voice-lock__arrow');
 const CHEVRON_LEFT = svg('<path d="m14.5 6-6 6 6 6"/>');
 
 const now = () => performance.now();
+
+// Короткий mute бывает при переключении гарнитуры. Скрытая вкладка может заморозить таймер.
+export function watchDmMicrophone(track, interrupt) {
+  const graceMs = 400;
+  let timer;
+  const ended = () => interrupt(now());
+  const muted = () => {
+    const at = now();
+    clearTimeout(timer);
+    if (document.hidden) return interrupt(at);
+    timer = setTimeout(() => {
+      if (track.muted || now() - at > graceMs * 2) interrupt(at);
+    }, graceMs);
+  };
+  track.addEventListener('ended', ended);
+  track.addEventListener('mute', muted);
+  return () => {
+    clearTimeout(timer);
+    track.removeEventListener('ended', ended);
+    track.removeEventListener('mute', muted);
+  };
+}
 const vibrate = (pattern) => {
   try { navigator.vibrate?.(pattern); } catch { /* вибрация есть не везде */ }
 };
@@ -132,7 +154,7 @@ function extensionFor(mime = '') {
  * @param {() => boolean} options.canStart — страница проверяет свои запреты и сама объясняет отказ
  * @param {(state: string) => void} options.onStateChange
  * @param {(result: {file: File, durationMs: number, waveform: string}) => Promise<void>} options.onRecorded
- * @param {(problem: {kind: 'unsupported'|'media'|'recorder'|'preview'|'send', error?: unknown}) => void} options.onError
+ * @param {(problem: {kind: 'unsupported'|'media'|'recorder'|'interrupted'|'preview'|'send', error?: unknown}) => void} options.onError
  */
 export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChange, onRecorded, onError }) {
   const panel = document.createElement('div');
@@ -202,7 +224,8 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
   function syncPauseButton() {
     const playing = Boolean(preview && !preview.paused);
     const view = state !== 'paused' ? 'pause' : (playing ? 'preview_pause' : 'preview_play');
-    pauseBtn.hidden = !canPause();
+    pauseBtn.hidden = state !== 'paused' && !canPause();
+    resumeBtn.hidden = rec?.recorder.state === 'inactive' || rec?.track.readyState === 'ended';
     if (pauseBtn.dataset.view === view) return;
     pauseBtn.dataset.view = view;
     pauseBtn.innerHTML = view === 'preview_play' ? iconHtml('play', true) : iconHtml('pause');
@@ -391,6 +414,7 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
   }
 
   function releaseMedia(current) {
+    current.unwatch?.();
     try { current.stream?.getTracks?.().forEach((track) => track.stop()); } catch { /* микрофон уже освобождён */ }
     try { current.source?.disconnect(); } catch { /* граф уже разобран */ }
     current.source = null;
@@ -413,6 +437,13 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     releaseMedia(current);
   }
 
+  function interruptRecording(current, at) {
+    if (rec !== current || (state !== 'holding' && state !== 'locked')) return;
+    if (state === 'holding') setState('locked');
+    pauseRecording(at);
+    onError({ kind: 'interrupted' });
+  }
+
   async function openMicrophone(id) {
     try {
       const stream = await navigator.mediaDevices.getUserMedia(AUDIO_CONSTRAINTS);
@@ -424,7 +455,7 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
       const options = mimeType ? { mimeType, audioBitsPerSecond: VOICE_BITRATE } : { audioBitsPerSecond: VOICE_BITRATE };
       const recorder = new MediaRecorder(stream, options);
       const current = {
-        stream, recorder, mimeType, chunks: [], levels: [],
+        stream, recorder, track: stream.getAudioTracks()[0], mimeType, chunks: [], levels: [],
         activeMs: 0, segmentStartedAt: 0, nextSampleAt: 0,
         nextBarAt: LIVE_STEP_MS, windowSum: 0, windowPeak: 0, windowCount: 0, halo: 0,
         source: null, analyser: null, samples: null,
@@ -438,6 +469,13 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
         if (rec === current) onError({ kind: 'recorder', error: event?.error });
       });
       rec = current;
+      current.unwatch = watchDmMicrophone(current.track, at => interruptRecording(current, at));
+      recorder.addEventListener('stop', () => {
+        current.stopped = true;
+        if (rec !== current) return;
+        interruptRecording(current, now());
+        syncPauseButton();
+      }, { once: true });
       connectAnalyser(current);
       recorder.start(1000);
       current.segmentStartedAt = now();
@@ -469,6 +507,11 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     ensureAudioContext();
     setState('starting');
     if (!(await openMicrophone(id))) return;
+    if (rec.track.readyState === 'ended' || rec.recorder.state === 'inactive') {
+      setState('locked');
+      interruptRecording(rec, now());
+      return;
+    }
     if (!locked && released) {
       // Палец отпустили раньше, чем открылся микрофон (быстрый тап или окно разрешения).
       discardRecording();
@@ -489,11 +532,13 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     return new Promise((resolve) => {
       const { recorder } = current;
       const done = () => resolve(recordedBlob(current));
-      if (recorder.state === 'inactive') {
+      if (current.stopped) {
         done();
         return;
       }
       recorder.addEventListener('stop', done, { once: true });
+      // При потере микрофона inactive наступает раньше последнего dataavailable и stop.
+      if (recorder.state === 'inactive') return;
       try {
         recorder.stop();
       } catch {
@@ -523,10 +568,17 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     try {
       await onRecorded({ file, durationMs, waveform });
     } catch (error) {
-      if (!destroyed) onError({ kind: 'send', error });
-    } finally {
-      if (!destroyed) setState('idle');
+      if (destroyed) return;
+      // Если места для очереди нет, оставляем звук в памяти для прослушивания и повторного сохранения.
+      rec = current;
+      rec.activeMs = durationMs;
+      rec.segmentStartedAt = 0;
+      setState('paused');
+      showPreview();
+      onError({ kind: 'send', error });
+      return;
     }
+    if (!destroyed) setState('idle');
   }
 
   function lockRecording() {
@@ -535,10 +587,13 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     vibrate(15);
   }
 
-  function pauseRecording() {
-    if (state !== 'locked' || !canPause() || rec.recorder.state !== 'recording') return;
-    rec.recorder.pause();
-    rec.activeMs += now() - rec.segmentStartedAt;
+  function pauseRecording(at = now()) {
+    if (state !== 'locked' || !rec) return;
+    if (rec.recorder.state === 'recording') {
+      if (canPause()) rec.recorder.pause();
+      else rec.recorder.stop();
+    }
+    rec.activeMs += Math.max(0, at - rec.segmentStartedAt);
     rec.segmentStartedAt = 0;
     stopLoop();
     setState('paused');
@@ -546,6 +601,7 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
     // Последние доли секунды ещё в буфере браузера: просим отдать их сейчас, не дожидаясь конца записи. Прослушивание
     // ждёт этот кусок, иначе быстрый тап по «Play» проиграл бы запись без конца, а короткую — не проиграл бы совсем.
     const { recorder } = rec;
+    if (recorder.state === 'inactive') return;
     rec.flushed = new Promise((resolve) => {
       recorder.addEventListener('dataavailable', resolve, { once: true });
       window.setTimeout(resolve, FLUSH_MS);
@@ -555,6 +611,10 @@ export function createDmVoiceRecorder({ form, bar, button, canStart, onStateChan
 
   function resumeRecording() {
     if (state !== 'paused' || rec?.recorder.state !== 'paused') return;
+    if (rec.track.muted || rec.track.readyState === 'ended') {
+      onError({ kind: 'interrupted' });
+      return;
+    }
     stopPreview();
     panel.dataset.view = 'live';
     rec.recorder.resume();

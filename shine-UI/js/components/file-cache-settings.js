@@ -1,5 +1,5 @@
 import { cacheStats, setCacheLimit, clearFileCache } from '../services/file-cache.js';
-import { outboxStats } from '../services/dm-outbox.js';
+import { outboxStats } from '../services/dm-outbox-store.js';
 import { confirmDialog } from './confirm-dialog.js';
 import { th, t } from '../i18n/index.js';
 import { formatBytes as size } from '../services/attachment-format.js';

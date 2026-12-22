@@ -1,5 +1,7 @@
+import { resolveDraftMedia } from '../services/dm-outbox-store.js';
 import { invalidateDmListSnapshot } from '../services/dm-list-snapshot.js';
-import { resolveDraftMedia, retryQueuedDm, cancelQueuedDm, queueOfflineDm } from '../services/dm-outbox.js';
+import { dmTextOverflow } from '../services/auth-service.js';
+import { enqueueDm, changeQueuedDm, beginQueuedDmEdit } from '../services/dm-outbox-runtime.js';
 import { familyKind, flagsFromGraph, socialKind, SOCIAL_KINDS, hasKind, applyRelationChoice } from '../services/relation-kinds.js';
 import { accountTypeLabelKey } from '../services/account-voting.js';
 import { shareForChat, finishShare, isShareSending, setShareSending } from '../services/share-flow.js';
@@ -15,14 +17,12 @@ import { directMessages } from '../mock-data.js';
 import {
   addAppLogEntry,
   addSignedMessageToChat,
-  addOutgoingPendingMessage,
   deleteConversationMessagesBefore,
+  deleteSignedMessageByBaseKey,
   getChatMessages,
   markChatRead,
-  markOutgoingSent,
   markReadReceiptSentByBaseKey,
   normalizeDmChatId,
-  removeOutgoingPending,
   authService,
   getRememberedDmPeer,
   rememberDmPeer,
@@ -44,7 +44,7 @@ import { dayKey, formatClockTime, formatDayLabel, showToast } from '../services/
 import { buildDmFileTechBlock, buildDmReplyTechBlock, parseDmTechBlocks, sanitizeUserDmTextForSend } from '../services/dm-tech-blocks.js';
 import { isDmFileTransferEnabled } from '../services/feature-settings.js';
 import {
-  encryptAndUploadDmFile,
+  DM_R2_FILE_MAX_BYTES,
   DM_MAX_ATTACHMENTS_PER_MESSAGE,
 } from '../services/dm-file-service.js';
 import { createAttachmentCarouselElement } from '../services/attachment-format.js';
@@ -624,6 +624,7 @@ function openMessageActionsMenu({
   showReadAloud = true,
   canEdit = false,
   canDelete = false,
+  onCancelSend,
   onReply,
   onForward,
   onReadAloud,
@@ -642,6 +643,7 @@ function openMessageActionsMenu({
         <button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-copy">${menuIconSvg('copy')}<span>${t('dialogs.remaining.pages.chat_view.markup.skopirovat_kak_tekst')}</span></button>
         ${showReadAloud ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-read">${menuIconSvg('read')}<span>${th('screens.chat_view.text_108')}</span></button>` : ''}
         ${canEdit ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-edit">${menuIconSvg('edit')}<span>${th('screens.chat_view.text_109')}</span></button>` : ''}
+        ${onCancelSend ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--cancel" type="button" id="msg-action-cancel-send">${menuIconSvg('delete')}<span>${th('screens.chat_view.discard_attempt')}</span></button>` : ''}
         ${canDelete ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--danger" type="button" id="msg-action-delete">${menuIconSvg('delete')}<span>${th('screens.chat_view.text_110')}</span></button>` : ''}
         ${String(infoText || '').trim() ? `<div class="meta-muted">${String(infoText || '').trim()}</div>` : ''}
       </div>
@@ -716,6 +718,11 @@ function openMessageActionsMenu({
   root.querySelector('#msg-action-edit')?.addEventListener('click', async () => {
     close();
     if (typeof onEdit === 'function') await onEdit();
+  });
+
+  root.querySelector('#msg-action-cancel-send')?.addEventListener('click', async () => {
+    close();
+    await onCancelSend();
   });
 
   root.querySelector('#msg-action-delete')?.addEventListener('click', async () => {
@@ -870,7 +877,8 @@ function buildCallStatusText(callSummary) {
 }
 
 function resolveEffectiveReadState(messages, msg) {
-  if (msg?.from !== 'out') return { isRead: false, readAtMs: 0 };
+  // Прочтение более позднего сообщения ничего не говорит о неподтверждённой попытке.
+  if (msg?.from !== 'out' || msg.tempId) return { isRead: false, readAtMs: 0 };
   const explicitReadAtMs = Number(msg?.readAtMs || 0);
   if (Number.isFinite(explicitReadAtMs) && explicitReadAtMs > 0) {
     return { isRead: true, readAtMs: explicitReadAtMs };
@@ -889,7 +897,7 @@ function resolveEffectiveReadState(messages, msg) {
 
 function resolveDeliveryStatus(messages, msg) {
   if (msg?.from !== 'out') return '';
-  if (msg.outboxStatus) return msg.outboxStatus === 'failed' ? '!' : '…';
+  if (msg.outboxId) return msg.deliveryState === 'failed' ? '!' : '…';
   if (resolveEffectiveReadState(messages, msg).isRead) return '✓✓';
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
   if (deliveryState === 'delivered') return '✓';
@@ -907,7 +915,7 @@ const DELIVERY_STATUS_VIEW = {
 };
 
 function resolveDeliveryTone(messages, msg) {
-  if (msg.outboxStatus) return msg.outboxStatus === 'failed' ? 'failed' : 'queued';
+  if (msg.outboxId) return msg.deliveryState === 'failed' ? 'failed' : 'queued';
   if (resolveEffectiveReadState(messages, msg).isRead) return 'read';
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
   if (deliveryState === 'delivered') return 'delivered';
@@ -917,8 +925,15 @@ function resolveDeliveryTone(messages, msg) {
 
 function resolveDeliveryNote(msg) {
   if (msg?.from !== 'out') return '';
+  if (msg.outboxId) {
+    if (msg.deliveryState === 'waiting') return t('screens.chat_view.outbox_waiting');
+    if (msg.deliveryState === 'uploading') return t('screens.chat_view.upload_progress', { value1: msg.uploadPercent });
+    if (msg.outboxFailure === 'DM_RECIPIENT_KEY') return t('screens.chat_view.outbox_recipient_key');
+    if (msg.outboxFailure === 'DM_SENDER_KEY') return t('screens.chat_view.outbox_sender_key');
+    if (msg.deliveryState === 'sending') return '';
+    return msg.outboxRevision ? t('screens.chat_view.edit_unconfirmed') : t('screens.chat_view.unconfirmed');
+  }
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
-  if (msg.outboxStatus) return t(`storage.${msg.outboxStatus}`);
   if (deliveryState === 'failed') return t('screens.chat_view.text_066');
   return '';
 }
@@ -1050,6 +1065,7 @@ function renderLog(
   chatId,
   {
     onOpenActions,
+    onRetry,
     navigate,
     markAsRead = true,
     scrollMode = 'latest',
@@ -1146,7 +1162,7 @@ function renderLog(
       bubble.append(callCard);
     }
 
-    if (msg.outboxStatus && msg.draftFiles?.length) {
+    if (msg.outboxId && msg.draftFiles?.length) {
       const media = msg.draftFiles.filter(isDmInlineMedia);
       if (media.length) {
         bubble.classList.add('bubble--media');
@@ -1260,35 +1276,24 @@ function renderLog(
 
     bubble.append(metaNode);
 
-    if (msg.outboxStatus === 'failed') {
-      const retry = document.createElement('button');
-      retry.type = 'button';
-      retry.className = 'ui-button bubble-queued-cancel';
-      retry.textContent = t('storage.retry');
-      retry.addEventListener('click', event => {
-        event.stopPropagation();
-        void retryQueuedDm(msg.tempId).catch(() => showToast(t('storage.error'), { kind: 'error' }));
-      });
-      bubble.append(retry);
-    }
-    if (msg?.deliveryState === 'queued' && msg?.tempId && msg.canCancel) {
-      const cancel = document.createElement('button');
-      cancel.type = 'button';
-      cancel.className = 'ui-button bubble-queued-cancel';
-      cancel.textContent = t('screens.chat_view.offline_cancel');
-      cancel.addEventListener('click', async event => {
-        event.stopPropagation();
-        if (await cancelQueuedDm(msg.tempId)) renderChatLog({ scrollMode: 'preserve', markAsRead: false });
-      });
-      bubble.append(cancel);
-    }
-
     const deliveryNote = resolveDeliveryNote(msg);
     if (deliveryNote) {
       const deliveryNoteNode = document.createElement('div');
       deliveryNoteNode.className = `bubble-delivery-note${String(msg?.deliveryState || '') === 'failed' ? ' bubble-delivery-note--failed' : ''}`;
       deliveryNoteNode.textContent = deliveryNote;
+      if (msg.deliveryState === 'uploading') deliveryNoteNode.dataset.uploadId = msg.outboxId;
       bubble.append(deliveryNoteNode);
+    }
+    if (msg.outboxId && msg.deliveryState === 'failed') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'secondary-btn';
+      retry.textContent = t('screens.chat_view.text_033');
+      retry.addEventListener('click', event => {
+        event.stopPropagation();
+        onRetry(msg);
+      });
+      bubble.append(retry);
     }
 
     const editedAtMs = resolveMessageEditedTimeMs(msg);
@@ -1378,6 +1383,7 @@ export function render({ navigate, route, chrome }) {
   const renderChatLog = ({ scrollMode = 'latest', markAsRead = true } = {}) => {
     renderLog(log, chatId, {
       onOpenActions: handleOpenActions,
+      onRetry: retryTextMessage,
       navigate,
       markAsRead,
       // Пока открыт поиск, новое сообщение не должно уводить ленту от найденного.
@@ -1911,17 +1917,6 @@ export function render({ navigate, route, chrome }) {
   // Создаётся ниже, когда готовы обработчики страницы; до этого кнопка — обычный микрофон.
   let voice = null;
   let suppressVoiceClick = false;
-  const shouldQueue = () => !state.session.isServerAuthorized || !authService.ws.isSessionReady()
-    || getChatMessages(chatId).some(msg => msg.outboxStatus);
-  const queueFiles = async (files, caption, voice = {}) => {
-    const reply = activeReply ? buildDmReplyTechBlock({ baseKey: activeReply.baseKey }) : '';
-    const fallback = voice.kind === 'voice' ? t('screens.chat_view.text_074')
-      : files.length === 1 ? '📎 ' + files[0].name : t('screens.chat_view.text_097', { value1: files.length });
-    await queueOfflineDm(chatId, sanitizeUserDmTextForSend(caption || fallback), files, reply, voice);
-    if (disposed) return;
-    if (activeReply) cancelReplyMode({ restoreDraft: false });
-    renderChatLog({ scrollMode: 'latest', markAsRead: false });
-  };
   let queuedFiles = [];
   let fileSending = false;
 
@@ -2063,17 +2058,7 @@ export function render({ navigate, route, chrome }) {
       syncComposerLayout();
     },
     onRecorded: async ({ file, durationMs, waveform }) => {
-      if (shouldQueue()) return queueFiles([file], '', { kind: 'voice', durationMs, waveform: Array.from(waveform || []) });
-      const attachment = await encryptAndUploadDmFile({
-        file,
-        login: state.session.login,
-        sessionId: state.session.sessionId,
-        wsUrl: authService.serverUrl,
-        kind: 'voice',
-        durationMs,
-      });
-      // Без тоста «отправлено»: появившийся пузырь в ленте и есть подтверждение.
-      await sendFileAttachmentMessage([{ ...attachment, waveform }]);
+      await queueAttachments([file], '', { durationMs, waveform });
     },
     onError: ({ kind, error }) => {
       if (disposed) return;
@@ -2084,6 +2069,8 @@ export function render({ navigate, route, chrome }) {
         showToast(mediaReason ? t('screens.chat_view.text_091', { value1: mediaReason }) : actionErrorText(t('screens.chat_view.text_053'), error), { kind: 'error' });
       } else if (kind === 'recorder') {
         showToast(actionErrorText(t('screens.chat_view.text_050'), error), { kind: 'error' });
+      } else if (kind === 'interrupted') {
+        showToast(t('screens.chat_view.voice.interrupted'), { kind: 'error', timeoutMs: 4500 });
       } else if (kind === 'preview') {
         showToast(t('screens.chat_view.voice.preview_error'), { kind: 'error' });
       } else {
@@ -2150,6 +2137,7 @@ export function render({ navigate, route, chrome }) {
   const cancelEditMode = ({ restoreDraft = true } = {}) => {
     if (!activeEdit) return;
     const draftToRestore = activeEdit.draftBeforeEdit;
+    activeEdit.queued?.release();
     activeEdit = null;
     syncEditBanner();
     if (restoreDraft && input) {
@@ -2174,19 +2162,26 @@ export function render({ navigate, route, chrome }) {
   };
 
   const startEditMode = (msg) => {
-    if (shared) return;
+    if (shared || (msg?.outboxId && (queuedFiles.length || activeEdit?.outboxId === msg.outboxId))) return;
     const base = parseBaseKey(msg?.baseKey);
-    if (!base || msg?.from !== 'out') return;
+    if ((!base && !msg?.outboxEditable) || msg?.from !== 'out') return;
+    const queued = msg.outboxId ? beginQueuedDmEdit(msg.outboxId) : null;
+    if (msg.outboxId && !queued) {
+      showToast(t('screens.chat_view.outbox_changed'), { kind: 'error' });
+      return;
+    }
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
     const currentDraft = String(input?.value || '');
+    activeEdit?.queued?.release();
     activeReply = null;
     activeEdit = {
+      queued, outboxId: msg.outboxId,
       messageKey: String(msg?.messageKey || ''),
       originalText: String(parsed?.displayText || ''),
-      prefixText: String(parsed?.prefixText || ''),
+      prefixText: msg.outboxCaption ? '' : String(parsed?.prefixText || ''),
       draftBeforeEdit: activeEdit ? String(activeEdit.draftBeforeEdit || '') : currentDraft,
-      timeMs: base.timeMs,
-      nonce: base.nonce,
+      timeMs: base?.timeMs,
+      nonce: base?.nonce,
     };
     syncEditBanner();
     if (input) {
@@ -2203,6 +2198,7 @@ export function render({ navigate, route, chrome }) {
     const base = parseBaseKey(msg?.baseKey);
     if (!base) return;
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
+    if (activeEdit?.queued) cancelEditMode();
     activeEdit = null;
     activeReply = {
       baseKey: String(msg?.baseKey || ''),
@@ -2214,43 +2210,6 @@ export function render({ navigate, route, chrome }) {
     focusInputToEnd();
   };
 
-  const applyLocalRevision = async ({
-    localOutgoingBlobB64,
-    fallbackMessageKey = '',
-    fallbackBaseKey = '',
-    deliveryState = '',
-  }) => {
-    if (!localOutgoingBlobB64) return;
-    try {
-      const parsed = authService.parseSignedMessageBlob(localOutgoingBlobB64);
-      let text = '';
-      if (Number(parsed?.messageType || 0) === 1 || Number(parsed?.messageType || 0) === 2) {
-        const decrypted = await authService.decryptSignedMessageContent({
-          parsed,
-          login: state.session.login,
-          storagePwd: state.session.storagePwdInMemory,
-        });
-        text = String(decrypted?.text || '');
-      }
-      addSignedMessageToChat({
-        chatId,
-        messageKey: fallbackMessageKey || parsed?.messageKey || '',
-        baseKey: fallbackBaseKey || parsed?.baseKey || '',
-        from: 'out',
-        text,
-        messageType: Number(parsed?.messageType || 2),
-        unread: false,
-        rawBlobB64: localOutgoingBlobB64,
-        revisionTimeMs: Number(parsed?.revisionTimeMs || 0),
-        deliveryState,
-        deleted: Boolean(parsed?.deleted),
-      });
-      return true;
-    } catch {
-      // ignore local parse failure; server backlog/realtime will reconcile later
-      return false;
-    }
-  };
 
   const notifyUnreadStateUpdated = () => {
     window.dispatchEvent(new CustomEvent('shine-unread-state-updated', {
@@ -2261,7 +2220,7 @@ export function render({ navigate, route, chrome }) {
   const sendDeleteRevision = async (msg) => {
     const base = parseBaseKey(msg?.baseKey);
     if (!base) return;
-    const result = await authService.deleteDirectMessage({
+    await authService.deleteDirectMessage({
       login: state.session.login,
       toLogin: chatId,
       storagePwd: state.session.storagePwdInMemory,
@@ -2270,249 +2229,95 @@ export function render({ navigate, route, chrome }) {
       revisionTimeMs: Date.now(),
       deleteByRecipient: msg?.from === 'in',
     });
-    addSignedMessageToChat({
-      chatId,
-      messageKey: String(msg?.messageKey || ''),
-      baseKey: String(msg?.baseKey || ''),
-      deleted: true,
-    });
+    deleteSignedMessageByBaseKey(chatId, msg.baseKey);
     if (activeEdit?.messageKey && activeEdit.messageKey === String(msg?.messageKey || '')) {
       cancelEditMode({ restoreDraft: true });
     }
     renderChatLog({ scrollMode: 'latest', markAsRead: false });
   };
 
-  const sendTextMessage = async (rawText) => {
-    const safeText = sanitizeUserDmTextForSend(String(rawText || ''));
-    const text = safeText.trim();
-    if (!text) return;
-    const editing = activeEdit;
-    const replying = !editing ? activeReply : null;
-    const finalText = editing
-      ? `${String(editing?.prefixText || '')}${text}`
-      : `${replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : ''}${text}`;
+  async function dismissTextMessage(row) {
+    if (disposed || !await changeQueuedDm(row.outboxId, false)) return;
+    if (!disposed && activeEdit?.outboxId === row.outboxId) cancelEditMode();
+  }
 
-    if (shouldQueue()) {
-      if (editing) {
-        showToast(t('screens.chat_view.offline_edit_unavailable'), { kind: 'error' });
-        if (input) input.value = text;
-        return;
-      }
-      try {
-        await queueOfflineDm(chatId, finalText);
-        if (disposed) return;
-        if (shared) completeSharedDraft();
-        if (replying) cancelReplyMode({ restoreDraft: false });
-        renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      } catch (error) {
-        if (input) input.value = text;
-        showToast(actionErrorText(t('screens.chat_view.text_071'), error), { kind: 'error' });
-      }
-      return;
-    }
+  function retryTextMessage(row) {
+    if (!disposed) void changeQueuedDm(row.outboxId, true);
+  }
 
-    // A new outgoing message immediately ends the visual "Новые сообщения" section.
-    // Do this before awaiting the server: the divider is a UI-session marker, not a
-    // delivery/read receipt indicator. Editing an existing message does not clear it.
-    if (!editing) {
-      hideUnreadSeparator({ rerender: false });
-    }
-
-    const tempId = editing ? '' : addOutgoingPendingMessage(chatId, text);
+  function onQueued(replying) {
+    if (disposed) return;
+    if (replying && activeReply === replying) cancelReplyMode({ restoreDraft: false });
+    hideUnreadSeparator({ rerender: false });
     renderChatLog({ scrollMode: 'latest', markAsRead: false });
     scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
+  }
 
+  let savingText = null;
+  const sendTextMessage = async (rawText) => {
+    const text = sanitizeUserDmTextForSend(String(rawText || '')).trim();
+    if (!text || savingText === text) return;
+    const editing = activeEdit;
+    const replying = !editing ? activeReply : null;
+    const prefix = editing ? editing.prefixText : (replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '');
+    const finalText = prefix + text;
+    const count = dmTextOverflow(finalText);
+    if (count) {
+      showToast(t('screens.chat_view.too_long', { count }), { kind: 'error', timeoutMs: 4500 });
+      return;
+    }
+    const original = input.value;
+    const shareItem = shared;
+    savingText = text;
     try {
-      let result;
-      if (editing) {
-        result = await authService.sendDirectMessageRevision({
-          login: state.session.login,
-          toLogin: chatId,
-          text: finalText,
-          storagePwd: state.session.storagePwdInMemory,
-          timeMs: editing.timeMs,
-          nonce: editing.nonce,
-          revisionTimeMs: Date.now(),
-        });
-      } else {
-        result = await authService.sendDirectMessage({
-          login: state.session.login,
-          toLogin: chatId,
-          text: finalText,
-          storagePwd: state.session.storagePwdInMemory,
-        });
-        if (shared && shareForChat(chatId) === shared) completeSharedDraft();
-        markOutgoingSent(tempId, {
-          messageKey: result?.outgoingKey || '',
-          baseKey: result?.baseKey || result?.localBaseKey || '',
-          deliveryState: result?.deliveryState || 'accepted',
-        });
-      }
-
-      const localRevisionApplied = await applyLocalRevision({
-        localOutgoingBlobB64: result?.localOutgoingBlobB64 || '',
-        fallbackMessageKey: result?.outgoingKey || '',
-        fallbackBaseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      if (editing) {
-        cancelEditMode({ restoreDraft: true });
-      } else if (replying) {
-        cancelReplyMode({ restoreDraft: false });
-      }
-
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      if (localRevisionApplied) {
-        notifyUnreadStateUpdated();
-      }
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      window.requestAnimationFrame(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }));
-      window.setTimeout(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }), 220);
-      if (input) {
-        try {
-          input.focus({ preventScroll: true });
-        } catch {
-          input.focus();
+      if (editing?.queued) {
+        if (!await editing.queued.save(finalText)) {
+          if (!disposed) showToast(t('screens.chat_view.outbox_changed'), { kind: 'error' });
+          return;
         }
+      } else {
+        await enqueueDm({
+          chatId, finalText,
+          revision: editing && { timeMs: editing.timeMs, nonce: editing.nonce, revisionTimeMs: Date.now() },
+        });
       }
-      addAppLogEntry({
-        level: 'info',
-        source: 'outgoing-dm',
-        message: editing ? t('screens.chat_view.text_094', { value1: chatId }) : t('screens.chat_view.text_095', { value1: chatId }),
-        details: {
-          toLogin: chatId,
-          messageId: result?.outgoingKey || '',
-          deliveredWsSessions: Number(result?.deliveredWsSessions || 0),
-          deliveredWebPushSessions: Number(result?.deliveredWebPushSessions || 0),
-          replyToBaseKey: replying?.baseKey || '',
-        },
-      });
-    } catch (e) {
-      // Текст возвращается в поле ввода, «часики» из ленты убираются; «Повторить» отправляет его снова.
-      removeOutgoingPending(tempId);
-      if (input) {
-        input.value = text;
+      if (disposed) return;
+      if (shareItem && shareForChat(chatId) === shareItem) completeSharedDraft();
+      else if (activeEdit === editing && input.value === original) {
+        input.value = '';
+        if (editing) cancelEditMode({ restoreDraft: true });
         autoResizeComposer(input);
         syncComposerLayout();
         updateSendButtonMode();
         focusInputToEnd();
       }
-      showToast(actionErrorText(activeEdit ? t('screens.chat_view.text_070') : t('screens.chat_view.text_071'), e), {
-        kind: 'error',
-        action: { label: t('screens.chat_view.text_033'), onClick: () => { if (!disposed && !isShareSending()) form.requestSubmit(); } },
-      });
-      addAppLogEntry({
-        level: 'warn',
-        source: 'outgoing-dm',
-        message: activeEdit ? t('screens.chat_view.text_072') : t('screens.chat_view.text_073'),
-        details: {
-          toLogin: chatId,
-          error: e?.message || 'unknown',
-        },
-      });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
+      onQueued(replying);
+    } catch {
+      if (!disposed) showToast(t('screens.chat_view.outbox_storage'), { kind: 'error', timeoutMs: 5000 });
+    } finally {
+      if (savingText === text) savingText = null;
     }
   };
 
-  const sendFileAttachmentMessage = async (attachmentsInput, caption = '', onAccepted = null) => {
-    if (!authService.ws.isSessionReady()) throw new Error(t('screens.chat_view.offline_file_unavailable'));
-    const attachments = (Array.isArray(attachmentsInput) ? attachmentsInput : [attachmentsInput]).filter(Boolean);
-    if (!attachments.length) return;
-    if (attachments.length > DM_MAX_ATTACHMENTS_PER_MESSAGE) {
+  async function queueAttachments(files, caption, voice = null) {
+    if (files.length > DM_MAX_ATTACHMENTS_PER_MESSAGE) {
       throw new Error(t('screens.chat_view.text_096', { value1: DM_MAX_ATTACHMENTS_PER_MESSAGE }));
     }
-    const replying = activeEdit ? null : activeReply;
-    const fileBlocks = attachments.map((attachment) => buildDmFileTechBlock(attachment)).join('');
+    if (files.some(file => file.size > DM_R2_FILE_MAX_BYTES)) throw new Error(t('screens.chat_view.too_large_file'));
+    const replying = activeReply;
     const replyBlock = replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '';
-    const onlyVoice = attachments.length === 1 && attachments[0]?.kind === 'voice';
-    const fallbackText = onlyVoice
-      ? t('screens.chat_view.text_074')
-      : (attachments.length === 1
-        ? `📎 ${String(attachments[0]?.name || 'file')}`
-        : t('screens.chat_view.text_097', { value1: attachments.length }));
-    const finalText = `${replyBlock}${fileBlocks}${sanitizeUserDmTextForSend(String(caption || '').trim()) || fallbackText}`;
-
-    hideUnreadSeparator({ rerender: false });
-    const tempId = addOutgoingPendingMessage(chatId, finalText);
-    renderChatLog({ scrollMode: 'latest', markAsRead: false });
-    scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-
+    const fallback = voice ? t('screens.chat_view.text_074') : (files.length === 1
+      ? `📎 ${files[0].name}` : t('screens.chat_view.text_097', { value1: files.length }));
+    const finalText = sanitizeUserDmTextForSend(caption.trim()) || fallback;
+    const count = dmTextOverflow(replyBlock + finalText);
+    if (count) throw new Error(t('screens.chat_view.too_long', { count }));
     try {
-      const result = await authService.sendDirectMessage({
-        login: state.session.login,
-        toLogin: chatId,
-        text: finalText,
-        storagePwd: state.session.storagePwdInMemory,
-      });
-      onAccepted?.();
-      markOutgoingSent(tempId, {
-        messageKey: result?.outgoingKey || '',
-        baseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      const localRevisionApplied = await applyLocalRevision({
-        localOutgoingBlobB64: result?.localOutgoingBlobB64 || '',
-        fallbackMessageKey: result?.outgoingKey || '',
-        fallbackBaseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      if (replying) cancelReplyMode({ restoreDraft: false });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      if (localRevisionApplied) notifyUnreadStateUpdated();
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      window.requestAnimationFrame(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }));
-
-      addAppLogEntry({
-        level: 'info',
-        source: onlyVoice ? 'outgoing-dm-voice' : 'outgoing-dm-file',
-        message: onlyVoice ? t('screens.chat_view.text_098', { value1: chatId }) : t('screens.chat_view.text_099', { value1: chatId }),
-        details: {
-          toLogin: chatId,
-          attachmentCount: attachments.length,
-          fileIds: attachments.map((attachment) => attachment?.id || ''),
-          totalFileSize: attachments.reduce((sum, attachment) => sum + Number(attachment?.size || 0), 0),
-          messageId: result?.outgoingKey || '',
-          replyToBaseKey: replying?.baseKey || '',
-        },
-      });
-    } catch (error) {
-      removeOutgoingPending(tempId);
-      addAppLogEntry({
-        level: 'warn',
-        source: onlyVoice ? 'outgoing-dm-voice' : 'outgoing-dm-file',
-        message: t('screens.chat_view.text_034'),
-        details: {
-          toLogin: chatId,
-          fileIds: attachments.map((attachment) => attachment?.id || ''),
-          error: error?.message || 'unknown',
-        },
-      });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      throw error;
+      await enqueueDm({ chatId, finalText, replyBlock, voice }, files);
+    } catch {
+      throw new Error(t('screens.chat_view.outbox_storage'));
     }
-  };
-
-  // Файлы уже лежат на сервере – повторить можно одно сообщение с ключами, без новой загрузки.
-  const offerAttachmentsRetry = (attachments, error, caption = '') => {
-    showToast(actionErrorText(attachments.length === 1 ? t('screens.chat_view.text_075') : t('screens.chat_view.text_076'), error), {
-      kind: 'error',
-      action: {
-        label: t('screens.chat_view.text_035'),
-        onClick: async () => {
-          if (disposed) return;
-          try {
-            await sendFileAttachmentMessage(attachments, caption);
-            if (!disposed) showToast(attachments.length === 1 ? t('screens.chat_view.text_077') : t('screens.chat_view.text_100', { value1: attachments.length }), { timeoutMs: 1300 });
-          } catch (again) {
-            if (!disposed) offerAttachmentsRetry(attachments, again, caption);
-          }
-        },
-      },
-    });
-  };
+    onQueued(replying);
+  }
 
   function completeSharedDraft() {
     finishShare();
@@ -2547,21 +2352,9 @@ export function render({ navigate, route, chrome }) {
       ensureSameSender();
       if (!item.files.length) {
         await sendTextMessage(text);
-      } else if (shouldQueue()) {
-        await queueFiles(item.files, text);
-        if (!disposed && shareForChat(chatId) === item) completeSharedDraft();
       } else {
-        // Retry only the not-yet-uploaded files; keep the draft until the DM is accepted.
-        item.uploaded ||= [];
-        for (let index = item.uploaded.length; index < item.files.length; index += 1) {
-          ensureSameSender();
-          const file = item.files[index];
-          showToast(t('screens.chat_view.text_102', { value1: index + 1, value2: item.files.length, value3: file.name }), { kind: 'info', timeoutMs: 1200 });
-          const attachment = await encryptAndUploadDmFile({ file, login: state.session.login, sessionId: state.session.sessionId, wsUrl: authService.serverUrl });
-          item.uploaded.push(attachment);
-        }
-        ensureSameSender();
-        await sendFileAttachmentMessage(item.uploaded, text, () => { if (shareForChat(chatId) === item) completeSharedDraft(); });
+        await queueAttachments(item.files, text);
+        if (!disposed && shareForChat(chatId) === item) completeSharedDraft();
       }
     } catch (error) {
       showToast(actionErrorText(t('screens.chat_view.text_080'), error), { kind: 'error' });
@@ -2637,57 +2430,18 @@ export function render({ navigate, route, chrome }) {
     });
     if (fileToggle) fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_034'));
 
-    const attachments = [];
-    let uploaded = false;
     try {
-      if (shouldQueue()) {
-        await queueFiles(allFiles, caption);
-        if (disposed) return;
-        queuedFiles = [];
-        if (input && input.value.trim() === caption) {
-          input.value = '';
-          autoResizeComposer(input);
-          syncComposerLayout();
-        }
-        setFileActionVisible(false);
-        return;
-      }
-      for (let index = 0; index < allFiles.length; index += 1) {
-        const file = allFiles[index];
-        showToast(t('screens.chat_view.text_102', { value1: index + 1, value2: allFiles.length, value3: String(file.name || 'file') }), { kind: 'info', timeoutMs: 1200 });
-        const attachment = await encryptAndUploadDmFile({
-          file,
-          login: state.session.login,
-          sessionId: state.session.sessionId,
-          wsUrl: authService.serverUrl,
-          onProgress: ({ processedBytes, totalBytes }) => {
-            if (!fileToggle || !totalBytes) return;
-            const percent = Math.min(100, Math.max(0, Math.round((processedBytes / totalBytes) * 100)));
-            fileToggle.title = `${index + 1}/${allFiles.length} · ${percent}%`;
-          },
-        });
-        attachments.push(attachment);
-      }
-      uploaded = true;
-      await sendFileAttachmentMessage(attachments, caption);
+      await queueAttachments(allFiles, caption);
+      if (disposed) return;
       queuedFiles = [];
-      // Подпись ушла вместе с файлами; если её успели поменять во время загрузки — не трогаем.
-      if (caption && String(input?.value || '').trim() === caption) {
+      if (caption && String(input.value).trim() === caption) {
         input.value = '';
         autoResizeComposer(input);
         syncComposerLayout();
       }
       setFileActionVisible(false);
-      showToast(attachments.length === 1 ? t('screens.chat_view.text_078') : t('screens.chat_view.text_103', { value1: attachments.length }), { timeoutMs: 1300 });
     } catch (error) {
-      if (uploaded) {
-        // Файлы уже на сервере: повтор отправит то же сообщение без новой загрузки.
-        queuedFiles = [];
-        offerAttachmentsRetry(attachments, error, caption);
-      } else {
-        // Загрузка не удалась: очередь остаётся, повторить можно той же кнопкой «Отправить».
-        showToast(actionErrorText(allFiles.length === 1 ? t('screens.chat_view.text_079') : t('screens.chat_view.text_080'), error), { kind: 'error' });
-      }
+      if (!disposed) showToast(error.message, { kind: 'error', timeoutMs: 5000 });
     } finally {
       fileSending = false;
       attachButtons.forEach((button) => {
@@ -2708,45 +2462,10 @@ export function render({ navigate, route, chrome }) {
     const finalText = buildForwardedDmText(msg);
     if (!String(finalText || '').trim()) throw new Error(t('screens.chat_view.text_082'));
 
-    const tempId = addOutgoingPendingMessage(targetChatId, finalText);
-    if (targetChatId === chatId) {
-      hideUnreadSeparator({ rerender: false });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-    }
-
-    try {
-      const result = await authService.sendDirectMessage({
-        login: state.session.login,
-        toLogin: targetChatId,
-        text: finalText,
-        storagePwd: state.session.storagePwdInMemory,
-      });
-      markOutgoingSent(tempId, {
-        messageKey: result?.outgoingKey || '',
-        baseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-      if (targetChatId === chatId) {
-        renderChatLog({ scrollMode: 'latest', markAsRead: false });
-        scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      }
-      addAppLogEntry({
-        level: 'info',
-        source: 'outgoing-dm-forward',
-        message: t('screens.chat_view.text_104', { value1: targetChatId }),
-        details: {
-          toLogin: targetChatId,
-          sourceChatId: chatId,
-          messageId: result?.outgoingKey || '',
-        },
-      });
-    } catch (error) {
-      // Неотправленное не остаётся в ленте «часиками»; ошибку с причиной покажет окно пересылки.
-      removeOutgoingPending(tempId);
-      if (targetChatId === chatId) renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      throw error;
-    }
+    const count = dmTextOverflow(finalText);
+    if (count) throw new Error(t('screens.chat_view.too_long', { count }));
+    await enqueueDm({ chatId: targetChatId, finalText });
+    if (targetChatId === chatId) onQueued(null);
   };
 
   const handleOpenActions = (msg, event) => {
@@ -2759,10 +2478,12 @@ export function render({ navigate, route, chrome }) {
       infoText: (msg?.from === 'out' && readState.readAtMs > 0)
         ? t('screens.chat_view.text_105', { value1: formatMessageTime(readState.readAtMs) })
         : '',
-      canReply: true,
+      canReply: !msg.outboxId,
       canForward: true,
       showReadAloud: isTextToSpeechReady,
-      canEdit: msg?.from === 'out' && Number(msg?.messageType || 0) === 2 && !parsed?.callSummary && !(parsed?.fileAttachments?.length || parsed?.fileAttachment),
+      onCancelSend: msg.outboxId && !msg.outboxKey && msg.deliveryState !== 'sending'
+        ? () => dismissTextMessage(msg) : null,
+      canEdit: msg.outboxId ? msg.outboxEditable : msg?.from === 'out' && Number(msg?.messageType || 0) === 2 && !parsed?.callSummary && !(parsed?.fileAttachments?.length || parsed?.fileAttachment),
       canDelete: (
         (msg?.from === 'out' && Number(msg?.messageType || 0) === 2)
         || (msg?.from === 'in' && Number(msg?.messageType || 0) === 1)
@@ -3036,13 +2757,8 @@ export function render({ navigate, route, chrome }) {
       return;
     }
     if (!text) return;
-    input.value = '';
-    autoResizeComposer(input);
-    syncComposerLayout();
-    updateSendButtonMode();
     closeEmojiPicker();
     await sendTextMessage(text);
-    focusInputToEnd();
   });
 
   const handleIncomingChatRefresh = async (event) => {
@@ -3065,6 +2781,12 @@ export function render({ navigate, route, chrome }) {
   };
 
   window.addEventListener('shine-chat-messages-updated', handleIncomingChatRefresh);
+  const handleUploadProgress = ({ detail }) => {
+    if (disposed || detail.chatId !== chatId) return;
+    const note = log.querySelector(`[data-upload-id="${CSS.escape(detail.id)}"]`);
+    if (note) note.textContent = t('screens.chat_view.upload_progress', { value1: detail.percent });
+  };
+  window.addEventListener('shine-dm-upload-progress', handleUploadProgress);
   window.addEventListener('shine-dm-delivery-updated', handleDeliveryRefresh);
   // Срок «без звука» вышел или звук переключили из списка чатов – значок в шапке следует за этим.
   const handleChatPrefsUpdated = () => {
@@ -3106,6 +2828,7 @@ export function render({ navigate, route, chrome }) {
   chrome?.setComposer(form);
   renderLog(log, chatId, {
     onOpenActions: handleOpenActions,
+    onRetry: retryTextMessage,
     navigate,
     markAsRead: false,
     scrollMode: hasUnreadIncoming ? 'unread' : 'latest',
@@ -3126,6 +2849,7 @@ export function render({ navigate, route, chrome }) {
   screen.cleanup = () => {
     if (disposed) return;
     disposed = true;
+    activeEdit?.queued?.release();
     callDialogLifetime.abort();
     window.clearTimeout(searchDebounce);
     // После ухода со страницы запись поиска в истории уже не текущая: close() только снимает слой.
@@ -3139,6 +2863,7 @@ export function render({ navigate, route, chrome }) {
     voice?.destroy();
     window.removeEventListener('shine-chat-messages-updated', handleIncomingChatRefresh);
     window.removeEventListener('shine-dm-delivery-updated', handleDeliveryRefresh);
+    window.removeEventListener('shine-dm-upload-progress', handleUploadProgress);
     window.removeEventListener(DM_CHAT_PREFS_EVENT, handleChatPrefsUpdated);
     boundScrollContainer?.removeEventListener('scroll', handleHistoryScroll);
     logResizeObserver?.disconnect();

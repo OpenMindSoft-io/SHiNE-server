@@ -462,7 +462,6 @@ function createInitialState({ withStoredSession = true } = {}) {
     knownMessageKeys: {},
     pendingOutgoingReadByBaseKey: {},
     pendingIncomingReadByBaseKey: {},
-    outgoingTempSeq: 1,
     notificationsTab: 'replies',
     notificationUnreadTotal: 0,
     userCounters: { dmUnreadCount: 0, channelsUnreadCount: 0, notificationsUnreadCount: 0, notifications: { replies: 0, connections: 0, events: 0 } },
@@ -711,57 +710,31 @@ export function addIncomingMessage(chatId, text, messageId = '') {
   return true;
 }
 
-export function addOutgoingPendingMessage(chatId, text, fixedTempId = '') {
-  const msg = String(text || '').trim();
-  if (!msg) return null;
-  const tempId = fixedTempId || `tmp-${Date.now()}-${state.outgoingTempSeq++}`;
-  if (getChatMessages(chatId).some(row => row?.tempId === tempId)) return tempId;
-  getChatMessages(chatId).push({
-    from: 'out',
-    text: msg,
-    tempId,
-    deliveryState: fixedTempId ? 'queued' : '',
-    firstTick: false,
-    secondTick: false,
-    unread: false,
-    createdAtMs: Date.now(),
-  });
-  sortChatMessagesInPlace(chatId);
-  return tempId;
-}
-
-// Неотправленное сообщение убирается из ленты: текст возвращается в поле ввода или отправка
-// повторяется – и в ленте не остаётся «часиков», которые уже никогда не станут галочкой.
-export function removeOutgoingPending(tempId) {
-  if (!tempId) return;
-  Object.keys(state.chats || {}).forEach((chatId) => {
-    const list = getChatMessages(chatId);
-    const index = list.findIndex((item) => item?.tempId === tempId);
-    if (index >= 0) list.splice(index, 1);
-  });
-}
-
-export function markOutgoingSent(tempId, {
-  messageKey = '',
-  baseKey = '',
-  deliveryState = 'accepted',
-} = {}) {
-  if (!tempId) return;
-  const keys = Object.keys(state.chats || {});
-  keys.forEach((chatId) => {
-    const list = getChatMessages(chatId);
-    const row = list.find((item) => item?.tempId === tempId);
-    if (!row) return;
-    row.firstTick = true;
-    row.messageKey = messageKey || row.messageKey || '';
-    row.baseKey = baseKey || row.baseKey || '';
-    row.deliveryState = String(deliveryState || row.deliveryState || 'accepted');
-    if (messageKey) {
-      state.knownMessageKeys[messageKey] = true;
-      persistMessageRecord(chatId, row);
-    }
-    sortChatMessagesInPlace(chatId);
-  });
+export function updateDmOutboxRow(item, status, progress) {
+  const rows = getChatMessages(item.chatId);
+  const index = rows.findIndex(row => row.outboxId === item.id);
+  if (status === 'removed') {
+    if (index >= 0) rows.splice(index, 1);
+    return;
+  }
+  const row = rows[index] || {
+    from: 'out', outboxId: item.id,
+    tempId: `tmp-${item.createdAt}-${item.id}`, createdAtMs: item.createdAt,
+    outboxRevision: item.revision?.revisionTimeMs || 0,
+    firstTick: false, secondTick: false, unread: false,
+  };
+  row.deliveryState = status;
+  row.outboxKey = item.pair?.localBaseKey || '';
+  row.text = (item.replyBlock || '') + item.finalText;
+  row.outboxEditable = !item.pair && !item.voice && (status === 'waiting' || status === 'failed');
+  row.draftFiles ??= item.files?.map((file, index) => ({ ...file, index, draftId: item.id, mm: file.type }));
+  row.outboxCaption = Boolean(item.files?.length);
+  row.outboxFailure = item.failure || '';
+  row.uploadPercent = status === 'uploading' ? progress : null;
+  if (index < 0) {
+    rows.push(row);
+    sortChatMessagesInPlace(item.chatId);
+  }
 }
 
 export function markOutgoingDeliveryState({
@@ -878,9 +851,14 @@ export function addSignedMessageToChat({
   const id = String(messageKey || '').trim();
   if (!normalizedChatId || !id) return false;
   const list = getChatMessages(normalizedChatId);
+  const nextRevision = Number(revisionTimeMs || 0);
+  // После таймаута подтверждение может прийти только с историей или с другой сессии.
+  if (from === 'out' && baseKey) {
+    const failed = list.findIndex(row => row.outboxKey === baseKey && row.outboxRevision <= nextRevision);
+    if (failed >= 0) list.splice(failed, 1);
+  }
   const existingIndex = list.findIndex((row) => String(row?.messageKey || '').trim() === id);
   const existing = existingIndex >= 0 ? list[existingIndex] : null;
-  const nextRevision = Number(revisionTimeMs || 0);
   const currentRevision = Number(existing?.revisionTimeMs || 0);
 
   if (existing && Number.isFinite(currentRevision) && nextRevision < currentRevision) {
@@ -906,7 +884,9 @@ export function addSignedMessageToChat({
   row.messageType = Number(messageType || 0);
   row.rawBlobB64 = String(rawBlobB64 || '');
   row.revisionTimeMs = nextRevision;
-  row.deliveryState = String(deliveryState || existing?.deliveryState || (row.from === 'out' ? 'accepted' : ''));
+  if (!(nextRevision === currentRevision && row.deliveryState === 'delivered' && deliveryState === 'accepted')) {
+    row.deliveryState = String(deliveryState || existing?.deliveryState || (row.from === 'out' ? 'accepted' : ''));
+  }
   row.unread = row.from === 'in' ? Boolean(unread) : false;
   row.refBaseKey = String(refBaseKey || '');
   row.firstTick = row.from === 'out';
@@ -950,7 +930,7 @@ export function deleteSignedMessageByBaseKey(chatId, baseKey) {
   let changed = false;
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const row = list[i];
-    if (String(row?.baseKey || '').trim() !== normalizedBaseKey) continue;
+    if (String(row?.baseKey || row?.outboxKey || '').trim() !== normalizedBaseKey) continue;
     changed = true;
     removeStoredMessageRecord(String(row?.messageKey || '').trim());
     list.splice(i, 1);
@@ -1295,7 +1275,6 @@ function resetStateForSignedOut() {
   state.knownMessageKeys = next.knownMessageKeys;
   state.pendingOutgoingReadByBaseKey = next.pendingOutgoingReadByBaseKey;
   state.pendingIncomingReadByBaseKey = next.pendingIncomingReadByBaseKey;
-  state.outgoingTempSeq = next.outgoingTempSeq;
   state.notificationsTab = next.notificationsTab;
   state.pageLabelCollapsed = next.pageLabelCollapsed;
   setFileCacheOwner('');

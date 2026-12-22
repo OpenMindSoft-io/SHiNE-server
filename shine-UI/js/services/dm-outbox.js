@@ -1,230 +1,238 @@
-import { decryptJsonWithStoragePwd, encryptJsonWithStoragePwd } from './crypto-utils.js';
-import { sealDraftFile, openDraftFile } from './dm-draft-files.js';
-import { encryptAndUploadDmFile } from './dm-file-service.js';
-import { buildDmFileTechBlock } from './dm-tech-blocks.js';
-import { getChatMessages, addOutgoingPendingMessage, authService, markOutgoingSent, removeOutgoingPending, state } from '../state.js';
-
-const DB_NAME = 'shine-ui-dm-outbox-v1';
-const STORE = 'messages';
-let draining = null;
-let retryTimer = null;
-
-function scheduleRetry(delayMs) {
-  if (retryTimer) clearTimeout(retryTimer);
-  retryTimer = setTimeout(() => {
-    retryTimer = null;
-    void drainDmOutbox().catch(() => {});
-  }, delayMs);
+// Временная ошибка оставляет сообщение в очереди. Отказ сервера требует решения пользователя.
+function temporary(error) {
+  const status = Number(error?.status || 0);
+  if (status) return [408, 425, 429].includes(status) || status >= 500;
+  return !error?.permanent && error?.name !== 'OperationError' && error?.name !== 'NotFoundError';
 }
 
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, 2);
-    request.onupgradeneeded = () => {
-      if (!request.result.objectStoreNames.contains(STORE)) request.result.createObjectStore(STORE, { keyPath: 'id' });
-      request.result.createObjectStore('files');
-    };
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('DM_OUTBOX_UNAVAILABLE'));
-  });
-}
+export function createDmOutbox({ store, isCurrent, canSend, prepare, upload, send, changed, confirmed }) {
+  const items = new Map();
+  const writing = new Map(), running = new Map(), activeIds = new Set();
+  const uploads = new Map();
+  const held = new Set();
+  let loading, lastTime = 0, uploadSlot = Promise.resolve();
 
-async function operation(mode, callback) {
-  const db = await openDb();
-  try {
-    return await new Promise((resolve, reject) => {
-      const tx = db.transaction([STORE, 'files'], mode);
-      const request = callback(tx.objectStore(STORE), tx.objectStore('files'));
-      let value;
-      if (request) {
-        request.onsuccess = () => { value = request.result; };
-        request.onerror = () => reject(request.error);
+  function notify(item, status, result) {
+    if (isCurrent()) changed(item, status, result);
+  }
+
+  function restore() {
+    loading ??= store.list().then(rows => {
+      for (const item of rows) {
+        lastTime = Math.max(lastTime, item.createdAt);
+        items.set(item.id, item);
+        notify(item, item.failed ? 'failed' : 'waiting');
       }
-      tx.oncomplete = () => resolve(value);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+    }).catch(error => { loading = null; throw error; });
+    return loading;
+  }
+
+  function enqueue(data, files = []) {
+    const task = (writing.get(data.chatId) || Promise.resolve()).then(async () => {
+      await restore();
+      if (!isCurrent()) throw new Error('DM profile changed');
+      lastTime = Math.max(Date.now(), lastTime + 1);
+      const item = await store.add({ ...data, id: crypto.randomUUID(), createdAt: lastTime }, files);
+      items.set(item.id, item);
+      notify(item, 'waiting');
+      return item;
     });
-  } finally { db.close(); }
-}
-
-const list = () => operation('readonly', store => store.getAll());
-const put = row => operation('readwrite', store => store.put(row));
-const remove = id => operation('readwrite', (store, files) => { files.delete(id); store.delete(id); });
-const ownerKey = () => `${String(state.session.login || '').trim().toLowerCase()}\n${state.session.sessionId || ''}`;
-
-const ready = () => state.session.isServerAuthorized && authService.ws.isSessionReady();
-const active = owner => owner === ownerKey() && ready();
-const mine = async () => (await list()).filter(row => row.owner === ownerKey());
-const lock = run => globalThis.navigator?.locks?.request ? navigator.locks.request('shine-dm-outbox', run) : run();
-const notify = chatId => window.dispatchEvent(new CustomEvent('shine-chat-messages-updated', { detail: { chatId } }));
-
-export async function outboxStats() {
-  const rows = await mine();
-  return { count: rows.length, size: rows.reduce((n, r) => n + (r.size || 0), 0) };
-}
-
-export async function resolveDraftMedia({ draftId, index, name, size, type }) {
-  const owner = ownerKey();
-  const row = await operation('readonly', store => store.get(draftId));
-  if (!row || row.owner !== owner || owner !== ownerKey()) throw new Error('DRAFT_UNAVAILABLE');
-  const password = state.session.storagePwdInMemory;
-  const blobs = await operation('readonly', (store, files) => files.get(draftId));
-  const file = await openDraftFile(blobs[index], { name, size, type }, password, draftId + ':' + index);
-  if (owner !== ownerKey()) throw new Error('SESSION_CHANGED');
-  return { url: URL.createObjectURL(file), objectUrl: true };
-}
-
-function status(row, value, text, meta) {
-  if (ownerKey() !== row.owner) return;
-  const msg = getChatMessages(row.toLogin).find(m => m.tempId === row.id);
-  if (!msg) return;
-  msg.outboxStatus = value;
-  if (meta) msg.draftFiles = meta.map((file, index) => ({ ...file, index, draftId: row.id, mm: file.type }));
-  if (!value) delete msg.draftFiles;
-  msg.canCancel = !row.pair && value !== 'sending';
-  msg.createdAtMs = row.createdAtMs;
-  if (text) msg.text = text;
-  notify(row.toLogin);
-}
-
-let pendingWrites = Promise.resolve();
-let previousTime = 0;
-export function queueOfflineDm(...args) {
-  const owner = ownerKey();
-  const next = pendingWrites.then(() => {
-    if (ownerKey() !== owner) throw new Error('SESSION_CHANGED');
-    return storeDraft(...args);
-  });
-  pendingWrites = next.catch(() => {});
-  return next;
-}
-
-async function storeDraft(toLogin, text, files = [], reply = '', voice = {}) {
-  const password = state.session.storagePwdInMemory;
-  if (!state.session.isAuthorized || !password) throw new Error('LOCAL_SESSION_REQUIRED');
-  const owner = ownerKey();
-  const createdAtMs = previousTime = Math.max(Date.now(), previousTime + 1);
-  const id = `tmp-${createdAtMs}-${crypto.randomUUID()}`;
-  const meta = files.map(({ name, size, type }) => ({ name, size, type }));
-  const encryptedDraft = await encryptJsonWithStoragePwd({ text, meta, reply, voice }, password);
-  const sealed = [];
-  for (const file of files) sealed.push(await sealDraftFile(file, password, id + ':' + sealed.length));
-  if (owner !== ownerKey()) throw new Error('SESSION_CHANGED');
-  const row = { id, owner, toLogin, createdAtMs, nonce: crypto.getRandomValues(new Uint32Array(1))[0],
-    encryptedDraft, size: sealed.reduce((n, blob) => n + blob.size, 0), status: 'queued' };
-  await operation('readwrite', (store, data) => {
-    if (sealed.length) data.add(sealed, id);
-    store.add(row);
-  });
-  if (owner !== ownerKey()) return;
-  addOutgoingPendingMessage(toLogin, reply + text, id);
-  status(row, 'queued', null, meta);
-  if (ready()) scheduleRetry(0);
-  return row;
-}
-
-export async function hydrateDmOutbox() {
-  if (!state.session.isAuthorized) return;
-  for (const row of await mine()) {
-    try {
-      const draft = await decryptJsonWithStoragePwd(row.encryptedDraft, state.session.storagePwdInMemory);
-      if (row.owner !== ownerKey()) return;
-      addOutgoingPendingMessage(row.toLogin, (draft.reply || '') + draft.text, row.id);
-      status(row, row.status === 'failed' ? 'failed' : 'queued', null, draft.meta);
-    } catch { /* Недоступный черновик остаётся в хранилище. */ }
+    const settled = task.catch(() => {});
+    writing.set(data.chatId, settled);
+    settled.then(() => {
+      if (writing.get(data.chatId) === settled) writing.delete(data.chatId);
+    });
+    return task;
   }
-}
 
-export function cancelQueuedDm(id) {
-  return lock(async () => {
-    const row = (await mine()).find(item => item.id === id);
-    if (!row || row.pair) return false;
-    await remove(id);
-    removeOutgoingPending(id);
-    notify(row.toLogin);
-    scheduleRetry(0);
+  function forget(item) {
+    held.delete(item.id);
+    items.delete(item.id);
+    notify(item, 'removed');
+  }
+
+  async function save(item, changes) {
+    const saved = await store.update({ ...item, ...changes });
+    if (!saved) forget(item);
+    else items.set(item.id, saved);
+    return saved;
+  }
+
+  async function attempt(initial) {
+    let item = initial;
+    if (!await store.matches(item)) { forget(item); return; }
+    if (!isCurrent() || !canSend()) return;
+    if (item.pair && confirmed?.(item)) {
+      await store.remove(item);
+      forget(item);
+      return;
+    }
+    let transfer;
+    if ((item.files?.length || 0) > (item.uploaded?.length || 0)) {
+      transfer = { controller: new AbortController() };
+      transfer.done = new Promise(resolve => { transfer.finish = resolve; });
+      uploads.set(item.id, transfer);
+    } else notify(item, 'sending');
+    const signal = transfer?.controller.signal;
+    const total = item.files?.reduce((sum, file) => sum + (file.size || 0), 0);
+    let lastPercent = -1;
+    // Не повторяем успешно завершённые загрузки, даже если сеть пропала на следующем файле.
+    let networkStep = false;
+    try {
+      while ((item.uploaded?.length || 0) < (item.files?.length || 0)) {
+        const uploaded = item.uploaded || [];
+        const previous = item.files.slice(0, uploaded.length).reduce((sum, file) => sum + (file.size || 0), 0);
+        const onProgress = ({ processedBytes }) => {
+          const percent = total ? Math.min(99, Math.floor(100 * (previous + processedBytes) / total)) : 0;
+          if (!signal.aborted && percent > lastPercent) {
+            lastPercent = percent;
+            notify(item, 'uploading', percent);
+          }
+        };
+        onProgress({ processedBytes: 0 });
+        networkStep = true;
+        const attachment = await upload(item, await store.file(item, uploaded.length), {
+          signal, onProgress,
+          async saveCheckpoint(checkpoint) {
+            signal.throwIfAborted();
+            networkStep = false;
+            const saved = await save(item, { checkpoint });
+            if (!saved || !isCurrent()) throw new Error('DM upload superseded');
+            item = saved;
+            networkStep = true;
+            signal.throwIfAborted();
+          },
+        });
+        signal.throwIfAborted();
+        networkStep = false;
+        item = await save(item, { uploaded: [...uploaded, attachment], checkpoint: null });
+        signal.throwIfAborted();
+        if (!item || !isCurrent()) return;
+        if (!canSend()) { notify(item, 'waiting'); return; }
+      }
+      if (transfer) {
+        uploads.delete(initial.id);
+        transfer.finish();
+        notify(item, 'sending');
+      }
+      if (!item.pair) {
+        networkStep = true;
+        const pair = await prepare(item);
+        networkStep = false;
+        // Сначала фиксируем оба подписанных пакета, потом разрешаем первый SendMessagePair.
+        item = await save(item, { pair });
+        if (!item || !isCurrent()) return;
+      }
+      if (!isCurrent() || !canSend()) { notify(item, 'waiting'); return; }
+      if (!initial.pair) notify(item, 'sending');
+      networkStep = true;
+      const result = await send(item.pair);
+      networkStep = false;
+      await store.remove(item);
+      items.delete(item.id);
+      notify(item, 'accepted', result);
+    } catch (error) {
+      if (signal?.aborted) return;
+      if (!networkStep) {
+        if (item) notify(item, 'waiting');
+        throw error;
+      }
+      const attempts = (item.attempts || 0) + 1;
+      if (temporary(error) && attempts < 7) {
+        item = await save(item, { attempts });
+        if (item) notify(item, 'waiting');
+        return;
+      }
+      const failure = ['DM_RECIPIENT_KEY', 'DM_SENDER_KEY'].includes(error?.code) ? error.code : '';
+      item = await save(item, { failed: true, failure });
+      if (item) notify(item, 'failed', error);
+    } finally {
+      if (uploads.delete(initial.id)) transfer.finish();
+    }
+  }
+
+  async function drain(chatId) {
+    for (const item of items.values()) {
+      if (!isCurrent() || !canSend()) break;
+      if (item.chatId !== chatId) continue;
+      if (item.failed && !confirmed?.(item)) break;
+      if (held.has(item.id)) break;
+      const run = async () => {
+        if (held.has(item.id) || items.get(item.id) !== item || !isCurrent() || !canSend()) return;
+        activeIds.add(item.id);
+        try { await attempt(item); }
+        finally { activeIds.delete(item.id); }
+      };
+      // Один буфер большого файла за раз. Текстовые диалоги не занимают этот слот.
+      if ((item.files?.length || 0) > (item.uploaded?.length || 0)) {
+        const job = uploadSlot.then(run);
+        uploadSlot = job.catch(() => {});
+        await job;
+      } else {
+        await run();
+      }
+      if (items.has(item.id)) break;
+    }
+  }
+
+  async function flush(onlyChat) {
+    await restore();
+    const pending = () => [...items.values()].filter(item =>
+      (!item.failed || confirmed?.(item)) && (!onlyChat || item.chatId === onlyChat));
+    const chats = new Set(pending().map(item => item.chatId));
+    await Promise.all([...chats].map(chatId => {
+      if (!running.has(chatId)) {
+        const locks = globalThis.navigator?.locks;
+        const key = 'shine-dm-send:' + JSON.stringify([store.owner, chatId]);
+        const job = locks ? locks.request(key, () => drain(chatId)) : drain(chatId);
+        running.set(chatId, job.finally(() => running.delete(chatId)));
+      }
+      return running.get(chatId);
+    }));
+    return pending().length > 0;
+  }
+
+  async function cancel(id) {
+    if (!isCurrent()) return false;
+    const transfer = uploads.get(id);
+    if (transfer) {
+      transfer.controller.abort();
+      await transfer.done;
+    } else if (activeIds.has(id)) return false;
+    const item = items.get(id);
+    if (!item || item.pair || !isCurrent()) return false;
+    if (!await store.remove(item)) return false;
+    forget(item);
     return true;
-  });
-}
-
-export function retryQueuedDm(id) {
-  return lock(async () => {
-    const row = (await mine()).find(item => item.id === id);
-    if (!row || row.status !== 'failed') return;
-    await put({ ...row, status: 'queued', attempts: 0, nextAttemptAtMs: 0 });
-    status(row, 'queued');
-    scheduleRetry(0);
-  });
-}
-
-async function prepare(row) {
-  const { login, sessionId, storagePwdInMemory: password } = state.session;
-  const draft = await decryptJsonWithStoragePwd(row.encryptedDraft, password);
-  const files = row.size ? await operation('readonly', (store, data) => data.get(row.id)) : [];
-  draft.uploads ||= [];
-  for (let i = draft.uploads.length; i < (draft.meta?.length || 0); i++) {
-    const file = await openDraftFile(files[i], draft.meta[i], password, row.id + ':' + i);
-    if (!active(row.owner)) throw new Error('SESSION_CHANGED');
-    const attachment = await encryptAndUploadDmFile({ file, login, sessionId, wsUrl: authService.serverUrl,
-      kind: draft.voice.kind, durationMs: draft.voice.durationMs });
-    draft.uploads.push({ ...attachment, waveform: draft.voice.waveform });
-    row.encryptedDraft = await encryptJsonWithStoragePwd(draft, password);
-    await put(row);
   }
-  if (!active(row.owner)) throw new Error('SESSION_CHANGED');
-  const text = (draft.reply || '') + draft.uploads.map(a => buildDmFileTechBlock(a)).join('') + draft.text;
-  const prepared = await authService.sendDirectMessageRevision({
-    login, toLogin: row.toLogin, text, storagePwd: password, timeMs: row.createdAtMs,
-    nonce: row.nonce, prepareOnly: true,
-  });
-  row.pair = prepared.pair;
-  row.baseKey = prepared.localBaseKey;
-  row.status = 'prepared';
-  await put(row);
-}
 
-async function drainUnlocked() {
-  if (!ready()) return;
-  const blocked = new Set();
-  let next = Infinity;
-  for (const row of (await mine()).sort((a,b) => a.createdAtMs - b.createdAtMs)) {
-    if (!active(row.owner)) return;
-    const peer = row.toLogin.toLowerCase();
-    if (blocked.has(peer)) continue;
-    if (row.status === 'failed' || row.nextAttemptAtMs > Date.now()) {
-      blocked.add(peer);
-      if (row.status !== 'failed') next = Math.min(next, row.nextAttemptAtMs);
-      continue;
-    }
-    try {
-      status(row, 'sending');
-      if (!row.pair) await prepare(row);
-      if (!active(row.owner)) return;
-      const result = await authService.sendMessagePair(row.pair);
-      if (!result?.outgoingKey) throw new Error('DM_ACK_MISSING');
-      if (ownerKey() !== row.owner) return;
-      const draft = await decryptJsonWithStoragePwd(row.encryptedDraft, state.session.storagePwdInMemory);
-      if (ownerKey() !== row.owner) return;
-      status(row, '', (draft.reply || '') + (draft.uploads || []).map(a => buildDmFileTechBlock(a)).join('') + draft.text);
-      markOutgoingSent(row.id, { messageKey: result.outgoingKey, baseKey: result.baseKey || row.baseKey,
-        deliveryState: result.deliveryState || 'accepted' });
-      await remove(row.id);
-      notify(row.toLogin);
-    } catch {
-      blocked.add(peer);
-      row.attempts = (row.attempts || 0) + 1;
-      row.nextAttemptAtMs = Date.now() + Math.min(60000, 1000 * 2 ** row.attempts);
-      if (row.attempts >= 7) row.status = 'failed';
-      else next = Math.min(next, row.nextAttemptAtMs);
-      await put(row);
-      status(row, row.status === 'failed' ? 'failed' : 'queued');
-    }
+  function hold(id) {
+    const item = items.get(id);
+    // Подписанная пара уже могла дойти до сервера, даже если его ответ потерялся.
+    if (!isCurrent() || !item || item.pair || item.voice || activeIds.has(id) || held.has(id)) return false;
+    held.add(id);
+    return true;
   }
-  if (Number.isFinite(next)) scheduleRetry(Math.max(0, next - Date.now()));
-}
 
-export function drainDmOutbox() {
-  if (draining) return draining.then(drainDmOutbox);
-  draining = lock(drainUnlocked).finally(() => { draining = null; });
-  return draining;
+  async function edit(id, finalText) {
+    const item = items.get(id);
+    if (!held.has(id) || !isCurrent() || !item || item.pair || !finalText.trim()) return false;
+    const saved = await save(item, { finalText, failed: false, attempts: 0, failure: '' });
+    if (!saved) return false;
+    notify(saved, 'waiting');
+    return true;
+  }
+
+  async function retry(id) {
+    const item = items.get(id);
+    if (!item?.failed || !isCurrent() || held.has(id)) return;
+    const saved = await save(item, { failed: false, attempts: 0, failure: '' });
+    if (saved) notify(saved, 'waiting');
+  }
+
+  function pendingChats() {
+    return new Set([...items.values()].filter(item => !item.failed || confirmed?.(item)).map(item => item.chatId));
+  }
+
+  return { restore, enqueue, flush, retry, cancel, pendingChats, hold, edit, release: id => held.delete(id) };
 }

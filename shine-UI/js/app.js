@@ -69,7 +69,7 @@ import {
 import { loadOfflineSession } from './services/offline-session.js';
 import { loadEncryptedUserSecrets } from './services/key-vault.js';
 import { setWalletSessionCheck } from './services/solana-rpc-gateway.js';
-import { drainDmOutbox, hydrateDmOutbox } from './services/dm-outbox.js';
+import { resumeDmOutbox, startDmOutbox, stopDmOutbox } from './services/dm-outbox-runtime.js';
 import { prepareOfflineShell } from './services/offline-shell.js';
 
 
@@ -988,6 +988,7 @@ async function processPendingCallPushActionIfPossible() {
 function setConnectionStatus(nextState, text = '') {
   const state = String(nextState || '').trim();
   if (!state) return;
+  if (state === 'connected' && connectionState !== state) resumeDmOutbox();
   connectionState = state;
   connectionStatusText = String(text || '').trim();
   if (state === 'connected') {
@@ -1633,7 +1634,7 @@ async function tryOfflineUnlock() {
     await loadEncryptedUserSecrets(login, saved.storagePwd);
     unlockOfflineSession(saved);
     await hydrateMessagesFromStore();
-    await hydrateDmOutbox().catch(() => {});
+    await startDmOutbox();
     renderApp();
     return true;
   } catch (error) {
@@ -1707,6 +1708,7 @@ async function init() {
   });
 
   setSessionResetHandler(() => {
+    stopDmOutbox();
     // Keep an incoming share during initial sign-in, but discard a draft bound to a logged-out user.
     checkShareOwner('');
     keyRotationRouteLock = false;
@@ -1728,7 +1730,7 @@ async function init() {
 
   setWalletSessionCheck(() => !state.session.isAuthorized || authService.ws.isSessionReady());
   setSessionAuthorizedHandler(() => {
-    void hydrateDmOutbox().then(() => drainDmOutbox()).catch(() => {});
+    void startDmOutbox();
     if (!isLocalPreviewHost() && !pwaPushStarted) {
       pwaPushStarted = true;
       void initPwaPush({ authService, onLog: entry => addAppLogEntry(entry) }).catch(() => { pwaPushStarted = false; });
