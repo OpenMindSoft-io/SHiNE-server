@@ -85,6 +85,7 @@
 | `GetUserParam` | [`10_User_Params_API.md`](10_User_Params_API.md) | чтение одного параметра пользователя (`gender` → 404) |
 | `ListUserParams` | [`10_User_Params_API.md`](10_User_Params_API.md) | список параметров пользователя (без `gender`) |
 | `UpsertUserSetting` | [`13_User_Settings_API.md`](13_User_Settings_API.md) | запись пользовательской настройки |
+| `DeleteUserSetting` | [`13_User_Settings_API.md`](13_User_Settings_API.md) | подписанное удаление настройки |
 | `GetUserSetting` | [`13_User_Settings_API.md`](13_User_Settings_API.md) | чтение одной пользовательской настройки |
 | `ListUserSettings` | [`13_User_Settings_API.md`](13_User_Settings_API.md) | список пользовательских настроек |
 | `GetFriendsLists` | [`11_Connections_API.md`](11_Connections_API.md) | входящие/исходящие друзья |

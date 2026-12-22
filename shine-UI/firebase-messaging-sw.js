@@ -301,7 +301,7 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
   const toLogin = String(json.toLogin || '').trim();
   const fromLogin = String(json.fromLogin || '').trim();
   if (!fromLogin) return;
-  if (await isMutedDirectMessage(toLogin, fromLogin)) return;
+  const silent = await isMutedDirectMessage(toLogin, fromLogin);
   const tag = dmNotificationTag(toLogin, fromLogin);
   const initial = await queueDmAction(tag, async () => {
     const { cache, key, state } = await getDmPushState(tag);
@@ -337,7 +337,7 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
       previewPending: !skipFetch && Boolean(messageKey),
     };
     await self.registration.showNotification(title, {
-      body: dmUnreadLabel(count), tag, renotify: true, silent: false, data,
+      body: dmUnreadLabel(count), tag, renotify: !silent, silent, data,
     });
     state.unreadCount = count;
     state.versionMs = Math.max(latestVersion, version);
@@ -364,7 +364,7 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
     const preview = await resolveDmPushPreview(json, onRealtimeEvent, trace);
     if (!preview) return;
     await queueDmAction(tag, async () => {
-      if (await isDmPreviewHidden() || await isMutedDirectMessage(toLogin, fromLogin)) {
+      if (await isDmPreviewHidden()) {
         trace('disabled_before_update'); return;
       }
       const current = await getDmPreviewSession();

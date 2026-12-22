@@ -110,5 +110,11 @@ async function read(to,from){const pending=[];events.message({data:{type:'SHINE_
    activeSession={...activeSession,sessionId:'session'};
  }
  assert(!JSON.stringify(traces).includes('must not display'));
+ stateDb.set('/__shine/dm-muted.json',new Response(JSON.stringify({anna:{quiet:0}})));
+ previewHidden=true;
+ await push({kind:'new_message',toLogin:'Anna',fromLogin:'Quiet',messageKey:'q1',unreadCount:1,notificationVersionMs:8000});
+ assert.strictEqual(registrations.at(-1).options.data.messageKey,'q1');
+ assert.strictEqual(registrations.at(-1).options.silent,true);
+ assert.strictEqual(registrations.at(-1).options.renotify,false);
  console.log('PASS: 5 alerts, tags per conversation, counter, replay suppression, late-push ordering, read close and newer-push delivery');
 })().catch(e=>{console.error(e);process.exitCode=1});

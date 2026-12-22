@@ -134,6 +134,7 @@ import * as messagesList from './pages/messages-list.js?v=202610130400';
 import * as contactSearchView from './pages/contact-search-view.js';
 import * as chatView from './pages/chat-view.js?v=202611170124';
 import * as chatMediaView from './pages/chat-media-view.js';
+import { bindSettingsSync, startSettingsSync } from './services/user-settings-service.js';
 import { isDmChatMuted } from './services/dm-chat-prefs.js';
 import { isDeveloperToolsEnabled } from './services/feature-settings.js';
 import * as userProfileView from './pages/user-profile-view.js?v=20261110-pwa-avatar';
@@ -701,7 +702,7 @@ async function tryLockPortraitOrientation() {
   }
 }
 
-async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, messageKey, notificationVersionMs, plaintext = '') {
+async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, messageKey, notificationVersionMs, plaintext = '', silent = false) {
   const title = t('remaining.app.message_from_login', { login: fromLogin });
   let body = (!await isDmPreviewHidden() && dmPreviewText(plaintext)) || dmUnreadLabel(unreadCount);
   try {
@@ -714,8 +715,8 @@ async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, mess
       await registration.showNotification(title, {
         body,
         tag: dmNotificationTag(toLogin, fromLogin),
-        renotify: true, // каждое новое DM — отдельный сигнал, но одна карточка на собеседника
-        silent: false,
+        renotify: !silent,
+        silent,
         data: {
           kind: 'new_message',
           fromLogin,
@@ -726,12 +727,13 @@ async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, mess
         },
       });
     } else {
-      new Notification(title, { body });
+      new Notification(title, { body, silent });
     }
   } catch {
     // ignore notification errors
   }
 
+  if (silent) return;
   try {
     if (typeof navigator.vibrate === 'function') {
       navigator.vibrate([140, 80, 220, 90, 180]);
@@ -1729,7 +1731,9 @@ async function init() {
   });
 
   setWalletSessionCheck(() => !state.session.isAuthorized || authService.ws.isSessionReady());
+  bindSettingsSync();
   setSessionAuthorizedHandler(() => {
+    void startSettingsSync();
     void startDmOutbox();
     if (!isLocalPreviewHost() && !pwaPushStarted) {
       pwaPushStarted = true;
@@ -1941,8 +1945,9 @@ async function init() {
       if (added && isIncomingForCurrent) {
         shouldRefreshToolbarUnread = true;
       }
-      // Чат «без звука»: сообщение и счётчик непрочитанных приходят как обычно, но без сигнала и уведомления.
-      if (added && isIncomingForCurrent && !payload.backlog && !isDmChatMuted(chatId)) {
+      // Чат «без звука»: сообщение и счётчик непрочитанных приходят как обычно, уведомление показывается без сигнала.
+      if (added && isIncomingForCurrent && !payload.backlog) {
+        const silent = isDmChatMuted(chatId);
         const parsedText = parseDmTechBlocks(text);
         const suppressHiddenNotification = parsedText.callSummary?.status === 'completed';
         const toLogin = String(state.session.login || payload.toLogin || '').trim();
@@ -1952,13 +1957,13 @@ async function init() {
         const unreadCount = Number.isFinite(serverUnread) && serverUnread > 0
           ? serverUnread : Math.max(1, localUnread);
         if (document.visibilityState === 'visible') {
-          void playDmSignal({ extended: false });
+          if (!silent) void playDmSignal({ extended: false });
         } else if (Notification.permission === 'granted' && !suppressHiddenNotification) {
           void notifyHiddenIncomingMessage(
             fromLogin, toLogin, unreadCount, messageKey, Number(payload.notificationVersionMs || 0),
-            decryptedForPreview ? text : '',
+            decryptedForPreview ? text : '', silent,
           );
-        } else if (!suppressHiddenNotification) {
+        } else if (!silent && !suppressHiddenNotification) {
           void playDmSignal({ extended: true });
         }
       }

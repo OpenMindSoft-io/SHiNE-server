@@ -1624,7 +1624,10 @@ export function render({ navigate, route, chrome }) {
   };
 
   const toggleChatPinned = (pinned) => {
-    setDmChatPinned(chatId, pinned);
+    if (!setDmChatPinned(chatId, pinned)) {
+      showToast(t('screens.dm_mute_menu.pin_limit'));
+      return;
+    }
     showToast(pinned ? t('screens.chat_view.text_067') : t('screens.chat_view.text_068'), { timeoutMs: 1400 });
   };
 

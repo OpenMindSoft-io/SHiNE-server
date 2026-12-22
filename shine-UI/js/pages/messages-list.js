@@ -1,3 +1,4 @@
+import { showToast } from '../services/channels-ux.js';
 import { hydrateDmListSnapshot, readDmListSnapshot, writeDmListSnapshot } from '../services/dm-list-snapshot.js';
 import { accountTypeLabelKey } from '../services/account-voting.js';
 import { t, th } from '../i18n/index.js';
@@ -332,7 +333,9 @@ export function render({ navigate, chrome }) {
         {
           label: rowMenuItem.pinned ? t('screens.messages_list.text_028') : t('screens.messages_list.text_029'),
           iconHtml: iconHtml('pin'),
-          action: () => setDmChatPinned(id, !rowMenuItem.pinned),
+          action: () => {
+            if (!setDmChatPinned(id, !rowMenuItem.pinned)) showToast(t('screens.dm_mute_menu.pin_limit'));
+          },
         },
         createDmMuteMenuItem(id),
       ];
@@ -486,7 +489,7 @@ function renderRow(item) {
     const filtered = chatQuery
       ? lastItems.filter(matchesChatQuery)
       : lastItems.filter((item) => currentChatFilter === 'all' || normalizeRelationFlag(item.relationFlag) === currentChatFilter);
-    // Переписки – по свежести, закреплённые выше всех (последний закреплённый – первым).
+    // Переписки – по свежести, закреплённые выше всех (в порядке закрепления).
     const chats = filtered.filter(hasConversation).sort((a, b) => {
       const pinA = a.pinned ? pinnedOrder.indexOf(normalizeDmChatId(a.peerLogin)) : -1;
       const pinB = b.pinned ? pinnedOrder.indexOf(normalizeDmChatId(b.peerLogin)) : -1;

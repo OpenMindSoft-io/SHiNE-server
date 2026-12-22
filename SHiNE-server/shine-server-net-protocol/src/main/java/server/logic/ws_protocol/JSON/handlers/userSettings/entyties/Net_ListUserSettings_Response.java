@@ -7,6 +7,9 @@ import java.util.List;
 
 public class Net_ListUserSettings_Response extends Net_Response {
     private String login;
+    private String settings_hash;
+    public String getSettings_hash() { return settings_hash; }
+    public void setSettings_hash(String value) { settings_hash = value; }
     private List<Item> settings = new ArrayList<>();
 
     public String getLogin() { return login; }

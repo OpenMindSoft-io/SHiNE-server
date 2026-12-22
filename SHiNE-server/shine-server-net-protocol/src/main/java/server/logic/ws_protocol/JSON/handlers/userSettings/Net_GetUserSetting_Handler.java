@@ -24,6 +24,10 @@ public class Net_GetUserSetting_Handler implements JsonMessageHandler {
     @Override
     public Net_Response handle(Net_Request baseRequest, ConnectionContext ctx) {
         Net_GetUserSetting_Request req = (Net_GetUserSetting_Request) baseRequest;
+        if (ctx == null || !ctx.isAuthenticatedUser() || ctx.isRemoteAuthenticatedUser()
+                || ctx.getLogin() == null || !ctx.getLogin().equalsIgnoreCase(req.getLogin())) {
+            return NetExceptionResponseFactory.error(req, 403, "FORBIDDEN", "Требуется сеанс владельца");
+        }
         if (req.getLogin() == null || req.getLogin().isBlank()
                 || req.getSetting_type() == null
                 || req.getSetting_key() == null || req.getSetting_key().isBlank()) {
@@ -38,7 +42,7 @@ public class Net_GetUserSetting_Handler implements JsonMessageHandler {
                 return NetExceptionResponseFactory.error(req, 404, "USER_NOT_FOUND", "Пользователь не найден");
             }
             UserSettingEntry entry = UserSettingsDAO.getInstance().getByLoginTypeKey(c, login, req.getSetting_type(), req.getSetting_key().trim());
-            if (entry == null) {
+            if (entry == null || SettingsSnapshot.DELETED.equals(entry.getValueText())) {
                 return NetExceptionResponseFactory.error(req, 404, "SETTING_NOT_FOUND", "Настройка не найдена");
             }
 

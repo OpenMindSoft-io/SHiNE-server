@@ -3320,11 +3320,11 @@ export class AuthService {
     return response.payload || {};
   }
 
-  async listUserSettings(login) {
+  async listUserSettings(login, settingsHash = '') {
     const cleanLogin = String(login || '').trim();
     if (!cleanLogin) throw new Error('Не передан login');
 
-    const response = await this.ws.request('ListUserSettings', { login: cleanLogin });
+    const response = await this.ws.request('ListUserSettings', { login: cleanLogin, settings_hash: settingsHash });
     if (response.status !== 200) throw opError('ListUserSettings', response);
     return response.payload || {};
   }
@@ -3378,7 +3378,31 @@ export class AuthService {
     return response.payload || {};
   }
 
+  async verifyUserSettings(login, storagePwd, rows, expectedHash) {
+    const secrets = await loadEncryptedUserSecrets(login, storagePwd);
+    const clientKey = await publicKeyB64FromPkcs8Ed25519(secrets.clientKey);
+    const key = await crypto.subtle.importKey('raw', base64ToBytes(clientKey), 'Ed25519', false, ['verify']);
+    const utf8 = new TextEncoder();
+    for (const row of rows) {
+      const message = 'SHiNe/UserSettings:' + [
+        escapeUserSettingPart(row.login), row.setting_type, escapeUserSettingPart(row.setting_key),
+        row.time_ms, escapeUserSettingPart(row.value_text), row.value_num,
+      ].join('|');
+      if (row.login.toLowerCase() !== login.toLowerCase() || row.client_key !== clientKey ||
+          !await crypto.subtle.verify('Ed25519', key, base64ToBytes(row.signature), utf8.encode(message))) {
+        throw new Error('Invalid settings signature');
+      }
+    }
+    const signatures = rows.map(row => row.signature + '\n').sort().join('');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8.encode(signatures)));
+    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== expectedHash) {
+      throw new Error('Invalid settings hash');
+    }
+  }
+
   async upsertUserSetting({
+    baseSignature,
+    deleting = false,
     login,
     settingType,
     settingKey,
@@ -3414,7 +3438,9 @@ export class AuthService {
     ].join('|');
     const signature = await signBase64(privateKey, preimage);
 
-    const response = await this.ws.request('UpsertUserSetting', {
+    const op = deleting ? 'DeleteUserSetting' : 'UpsertUserSetting';
+    const response = await this.ws.request(op, {
+      base_signature: baseSignature,
       login: cleanLogin,
       setting_type: Math.trunc(cleanSettingType),
       setting_key: cleanSettingKey,
@@ -3424,7 +3450,7 @@ export class AuthService {
       client_key: clientKey,
       signature,
     });
-    if (response.status !== 200) throw opError('UpsertUserSetting', response);
+    if (response.status !== 200) throw opError(op, response);
     return response.payload || {};
   }
 
