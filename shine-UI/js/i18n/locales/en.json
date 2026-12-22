@@ -1320,7 +1320,7 @@
     },
     "dm_mute_menu": {
       "text_001": "Unmute",
-      "text_002": "Mute forever",
+      "text_002": "Mute",
       "text_003": "Sound on",
       "text_004": "Sound off",
       "pin_limit": "You can pin up to 5 chats",
