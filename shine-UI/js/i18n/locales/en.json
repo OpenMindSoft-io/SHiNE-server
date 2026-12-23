@@ -1,4 +1,27 @@
 {
+  "dm_contact": {
+    "copied": "Login copied",
+    "title": "Contact",
+    "card": "SHiNE contact",
+    "search": "Search by name or login",
+    "empty": "No matching connections",
+    "error": "Could not load connections",
+    "send": "Send",
+    "profile": "View profile",
+    "links": "View connections",
+    "chat": "Send message",
+    "add": "Add connection",
+    "manage": "Manage connection",
+    "copy": "Copy login",
+    "forward": "Forward contact",
+    "delete": "Delete message",
+    "close": "Close friends",
+    "friend": "Friends",
+    "contact": "Contacts",
+    "family": "Family",
+    "back": "Back",
+    "loading": "Loading…"
+  },
   "storage": {
     "title": "Local storage",
     "limit": "File cache limit",

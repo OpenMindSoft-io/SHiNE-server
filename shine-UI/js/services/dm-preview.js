@@ -10,7 +10,7 @@ export function dmPreviewText(raw) {
   const file = parsed.fileAttachment;
   const icon = !file ? '' : file.kind === 'voice' ? '🎙️' : file.mime?.startsWith('image/') ? '📷'
     : file.mime?.startsWith('video/') ? '🎥' : '📎';
-  const text = [icon, parsed.visibleText.trim() || file?.name].filter(Boolean).join(' ');
+  const text = [icon, parsed.displayText.trim() || file?.name].filter(Boolean).join(' ');
   const chars = Array.from(text);
   return chars.slice(0, 240).join('') + (chars.length > 240 ? '…' : '');
 }

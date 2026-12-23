@@ -29,7 +29,7 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 8px 0;
+  margin: 0;
   color: var(--accent);
   font-size: 12px;
 }
@@ -285,7 +285,7 @@
   /* Прокрутка обрезает всё за своим краем: поля экрана — внутри неё, чтобы свечение и тень пузырей не срезало. */
   width: calc(100% + 2 * var(--page-gutter));
   margin-inline: calc(-1 * var(--page-gutter));
-  padding-inline: var(--page-gutter);
+  padding-inline: calc(var(--page-gutter) * 2 / 3);
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -339,8 +339,12 @@
   width: 100%;
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
+  gap: 0;
 }
+.dm-messages-log > * + * { margin-top: 8px; }
+.dm-messages-log > .bubble[data-spacing="joined"] { margin-top: 2px; }
+.dm-messages-log > .bubble[data-spacing="short"] { margin-top: 4px; }
+.dm-messages-log > .bubble[data-spacing="medium"] { margin-top: 6px; }
 
 /* Шрифт справки о шифровании. Файлы свои: приложение не обращается к сторонним серверам, когда открыт личный чат. */
 @font-face {
@@ -1335,6 +1339,11 @@
 .dm-chat-screen .bubble-reply-preview-text { min-width: 0; overflow-wrap: anywhere; }
 .dm-chat-screen .bubble.in { --dm-fill: var(--surface); border-bottom-left-radius: 6px; }
 .dm-chat-screen .bubble.out { --dm-fill: var(--bubble-out); border-bottom-right-radius: 6px; }
+/* В серии уменьшаем только углы на стыках. Одиночные пузыри сохраняют форму. */
+.dm-chat-screen .bubble.in[data-spacing="joined"] { border-top-left-radius: 6px; }
+.dm-chat-screen .bubble.out[data-spacing="joined"] { border-top-right-radius: 6px; }
+.dm-chat-screen .bubble.in[data-spacing="joined"]:not(.has-next-in-series) { border-bottom-left-radius: 20px; }
+.dm-chat-screen .bubble.out[data-spacing="joined"]:not(.has-next-in-series) { border-bottom-right-radius: 20px; }
 .dm-chat-screen :is(.bubble.in, .bubble.out) {
   background:
     var(--dm-flash, none),
@@ -1367,7 +1376,7 @@
 .dm-chat-screen .dm-attachment-expiry ~ .bubble-meta { margin-top: 6px; }
 .dm-chat-screen .dm-attachment-expiry ~ .bubble-reply-preview { clear: both; }
 
-.dm-day-separator { display: flex; justify-content: center; margin: 8px 0; }
+.dm-day-separator { display: flex; justify-content: center; }
 .dm-day-separator span { padding: 3px 10px; border-radius: var(--radius-pill); color: var(--text-secondary); background: var(--surface); border: 1px solid var(--border-subtle); font-size: var(--text-xs); line-height: var(--leading-xs); }
 
 .dm-chat-input .dm-input {
@@ -1622,3 +1631,46 @@
 .chat-media-file { display: grid; gap: 6px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 16px; background: var(--surface); }
 .chat-media-file .dm-file-card { min-width: 0; max-width: none; }
 .chat-media-file__meta { padding-left: 50px; font-size: var(--text-xs); }
+
+.dm-contact-card {
+  display: grid;
+  gap: 8px;
+  min-width: min(210px, 52vw);
+  max-width: 100%;
+  padding: 10px;
+  border-radius: 14px;
+  text-align: start;
+  color: inherit;
+  background: color-mix(in srgb, currentColor 7%, transparent);
+}
+.dm-contact-card:hover, .dm-contact-card:focus-visible {
+  background: color-mix(in srgb, currentColor 13%, transparent);
+}
+.dm-contact-head, .dm-contact-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dm-contact-head { font-size: 0.8rem; font-weight: 600; }
+.dm-contact-head svg { width: 18px; height: 18px; }
+.dm-contact-kind::before { content: '● '; color: var(--accent); }
+.dm-contact-close::before { color: #22bf85; }
+.dm-contact-friend::before { color: #589cff; }
+.dm-contact-contact::before { color: #b183ff; }
+.dm-contact-field { width: 100%; box-sizing: border-box; margin: 10px 0; padding: 10px; }
+.dm-contact-menu { max-height: calc(100dvh - 24px); overflow-y: auto; }
+.dm-contact-menu-divider {
+  flex: none;
+  align-self: stretch;
+  margin: 4px 11px;
+  border: 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.dm-message-action-btn--danger .dm-menu-icon { color: var(--danger); }
+.dm-menu-icon.dm-connections-logo {
+  background-color: currentColor;
+  -webkit-mask: var(--dm-logo) center / contain no-repeat;
+  mask: var(--dm-logo) center / contain no-repeat;
+}

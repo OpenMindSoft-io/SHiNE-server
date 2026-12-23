@@ -37,6 +37,15 @@ export function parseBaseKey(baseKey) {
 }
 
 // Время сообщения: из ключа (оно подписано), для ещё не отправленных – из временного id.
+// Разделители, звонки и системные события сбрасывают previous при отрисовке.
+export function dmBubbleSpacing(previous, current) {
+  if (!previous || !current || previous.from !== current.from) return 'normal';
+  const elapsed = current.timeMs - previous.timeMs;
+  if (!(elapsed >= 0) || elapsed >= 86400000) return 'normal';
+  if (elapsed < 15 * 60000) return 'joined';
+  return elapsed < 3600000 ? 'short' : 'medium';
+}
+
 export function resolveMessageTimeMs(msg) {
   const base = parseBaseKey(msg?.baseKey);
   if (base?.timeMs && Number.isFinite(base.timeMs) && base.timeMs > 0) return base.timeMs;

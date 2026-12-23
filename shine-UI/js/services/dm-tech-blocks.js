@@ -1,3 +1,4 @@
+import { isFullShineLogin } from './shine-routes.js';
 import { t } from '../i18n/index.js';
 import { decodeWaveform } from '../components/dm-voice-waveform.js';
 function defaultParsed(rawText = '') {
@@ -199,6 +200,11 @@ export function buildDmFileTechBlock(attachment = {}) {
   return `<S:file;v=1;id=${id};url=${encodedUrl};key=${keyB64Url};iv=${ivB64Url};name=${name};mime=${mime};size=${size};encsize=${encryptedSize}>`;
 }
 
+export function buildDmContactTechBlock(login) {
+  if (!isFullShineLogin(login) || login !== String(login).trim()) throw new Error('INVALID_CONTACT');
+  return `<S:contact;v=1;login=${login}>`;
+}
+
 export function parseDmTechBlocks(rawText = '') {
   const text = String(rawText || '');
   if (!hasTechPrefix(text)) return defaultParsed(text);
@@ -268,12 +274,17 @@ export function parseDmTechBlocks(rawText = '') {
   }
 
   const visibleText = text.slice(cursor);
-  const displayText = callSummary ? buildCallDisplayText(callSummary) : visibleText;
+  const contact = blocks.find(block => block.kind === 'contact');
+  const contactLogin = contact?.version === 1 && isFullShineLogin(contact.fields.login)
+    && blocks.every(block => block === contact || block.kind === 'reply') ? contact.fields.login : '';
+  const displayText = contactLogin ? [`👤 ${contactLogin}`, visibleText].filter(Boolean).join('\n')
+    : callSummary ? buildCallDisplayText(callSummary) : visibleText;
   return {
     rawText: text,
     prefixText: text.slice(0, cursor),
     visibleText,
     displayText,
+    contactLogin,
     blocks,
     replyRef,
     callSummary,

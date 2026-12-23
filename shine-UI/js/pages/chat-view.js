@@ -8,6 +8,7 @@ import { shareForChat, finishShare, isShareSending, setShareSending } from '../s
 import { formatDate, formatDateTime } from '../i18n/format.js';
 import { t, th } from '../i18n/index.js';
 import { appendShineMessageLinks } from '../services/shine-message-links.js';
+import { SHINE_CONNECTIONS_LOGO_SRC } from '../components/shine-logo.js';
 import { iconHtml } from '../components/ui-icon.js';
 import { createSearchTopBar, createTopBar } from '../components/topbar.js';
 import { createDropdownMenu } from '../components/dropdown-menu.js';
@@ -41,7 +42,8 @@ import {
 } from '../components/emoji-picker.js?v=202607152130';
 import { isTextToSpeechConfigured, speakTextBySettings } from '../services/speech-tools-service.js';
 import { dayKey, formatClockTime, formatDayLabel, showToast } from '../services/channels-ux.js';
-import { buildDmFileTechBlock, buildDmReplyTechBlock, parseDmTechBlocks, sanitizeUserDmTextForSend } from '../services/dm-tech-blocks.js';
+import { createDmContacts } from '../components/dm-contact.js';
+import { buildDmContactTechBlock, buildDmFileTechBlock, buildDmReplyTechBlock, parseDmTechBlocks, sanitizeUserDmTextForSend } from '../services/dm-tech-blocks.js';
 import { isDmFileTransferEnabled } from '../services/feature-settings.js';
 import {
   DM_R2_FILE_MAX_BYTES,
@@ -57,6 +59,7 @@ import {
   markDmHistoryFullyLoaded,
   mergeDirectMessagesPage,
   parseBaseKey,
+  dmBubbleSpacing,
   resolveMessageTimeMs,
 } from '../services/dm-history.js';
 import { DM_CHAT_PREFS_EVENT, getDmChatBackground, isDmChatMuted, isDmChatPinned, setDmChatPinned } from '../services/dm-chat-prefs.js';
@@ -421,6 +424,7 @@ function openDeleteChatConfirmModal({ relationType = 'none', signal }) {
 
 function buildForwardedDmText(message = {}) {
   const parsed = parseDmTechBlocks(String(message?.text || ''));
+  if (parsed.contactLogin) return buildDmContactTechBlock(parsed.contactLogin) + parsed.visibleText;
   const attachments = Array.isArray(parsed?.fileAttachments) ? parsed.fileAttachments : [];
   const attachmentBlocks = attachments.map((attachment) => buildDmFileTechBlock(attachment)).join('');
   const visibleText = sanitizeUserDmTextForSend(String(parsed?.displayText || parsed?.visibleText || '').trim());
@@ -618,6 +622,7 @@ async function openForwardMessageDialog({ message, sourceChatId = '', onConfirm 
 function openMessageActionsMenu({
   anchorX = 0,
   anchorY = 0,
+  contactActions = null,
   messageText = '',
   infoText = '',
   canReply = false,
@@ -640,12 +645,12 @@ function openMessageActionsMenu({
     <div class="dm-floating-menu-layer" id="chat-message-actions-layer">
       <div class="modal-card stack dm-message-actions-menu dm-message-actions-popover" id="${menuId}">
         ${canReply ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-reply">${menuIconSvg('reply')}<span>${th('screens.chat_view.text_106')}</span></button>` : ''}
-        ${canForward ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-forward">${menuIconSvg('forward')}<span>${th('screens.chat_view.text_107')}</span></button>` : ''}
-        <button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-copy">${menuIconSvg('copy')}<span>${t('dialogs.remaining.pages.chat_view.markup.skopirovat_kak_tekst')}</span></button>
+        ${canForward ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-forward">${menuIconSvg('forward')}<span>${th(contactActions ? 'dm_contact.forward' : 'screens.chat_view.text_107')}</span></button>` : ''}
+        <button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-copy">${menuIconSvg('copy')}<span>${th(contactActions ? 'dm_contact.copy' : 'dialogs.remaining.pages.chat_view.markup.skopirovat_kak_tekst')}</span></button>
         ${showReadAloud ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-read">${menuIconSvg('read')}<span>${th('screens.chat_view.text_108')}</span></button>` : ''}
         ${canEdit ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-edit">${menuIconSvg('edit')}<span>${th('screens.chat_view.text_109')}</span></button>` : ''}
         ${onCancelSend ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--cancel" type="button" id="msg-action-cancel-send">${menuIconSvg('delete')}<span>${th('screens.chat_view.discard_attempt')}</span></button>` : ''}
-        ${canDelete ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--danger" type="button" id="msg-action-delete">${menuIconSvg('delete')}<span>${th('screens.chat_view.text_110')}</span></button>` : ''}
+        ${canDelete ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--danger" type="button" id="msg-action-delete">${menuIconSvg('delete')}<span>${th(contactActions ? 'dm_contact.delete' : 'screens.chat_view.text_110')}</span></button>` : ''}
         ${String(infoText || '').trim() ? `<div class="meta-muted">${String(infoText || '').trim()}</div>` : ''}
       </div>
     </div>
@@ -654,12 +659,35 @@ function openMessageActionsMenu({
   const menu = root.querySelector(`#${menuId}`);
   if (!menu) return;
 
-  const close = () => {
+  const close = (event) => {
+    if (event?.type === 'scroll' && event.target === menu) return;
     document.removeEventListener('pointerdown', onDocumentPointerDown, true);
     window.removeEventListener('resize', close);
     window.removeEventListener('scroll', close, true);
     root.innerHTML = '';
   };
+
+  if (contactActions) {
+    menu.classList.add('dm-contact-menu');
+    const divider = document.createElement('hr');
+    divider.className = 'dm-contact-menu-divider';
+    menu.prepend(divider);
+  }
+  for (const [icon, key, route] of (contactActions || []).reverse()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary-btn dm-message-action-btn';
+    if (icon === 'network') {
+      const logo = document.createElement('span');
+      logo.className = 'dm-menu-icon dm-connections-logo';
+      logo.setAttribute('aria-hidden', 'true');
+      logo.style.setProperty('--dm-logo', `url("${SHINE_CONNECTIONS_LOGO_SRC}")`);
+      button.append(logo);
+    } else button.innerHTML = iconHtml(icon, false, 'dm-menu-icon');
+    button.append(t(`dm_contact.${key}`));
+    button.onclick = () => { close(); route(); };
+    menu.prepend(button);
+  }
 
   const onDocumentPointerDown = (event) => {
     if (menu.contains(event.target)) return;
@@ -690,10 +718,8 @@ function openMessageActionsMenu({
 
   root.querySelector('#msg-action-copy')?.addEventListener('click', async () => {
     try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(String(messageText || ''));
-      }
-      showToast(t('screens.chat_view.text_039'), { timeoutMs: 1000 });
+      await navigator.clipboard.writeText(String(messageText || ''));
+      showToast(t(contactActions ? 'dm_contact.copied' : 'screens.chat_view.text_039'), { timeoutMs: 1000 });
     } catch {
       showToast(t('screens.chat_view.text_040'), { kind: 'error', timeoutMs: 1200 });
     } finally {
@@ -1065,6 +1091,7 @@ function renderLog(
   list,
   chatId,
   {
+    dmContacts,
     onOpenActions,
     onRetry,
     navigate,
@@ -1080,6 +1107,7 @@ function renderLog(
   let unreadSeparatorInserted = false;
   const separatorMessageKey = String(unreadSeparatorMessageKey || '').trim();
   let lastDayKey = '';
+  let previousBubble = null;
   messages.forEach((msg) => {
     const msgTimeMs = resolveMessageTimeMs(msg);
     const msgDayKey = dayKey(msgTimeMs);
@@ -1092,6 +1120,7 @@ function renderLog(
       dayLabel.textContent = formatDayLabel(msgTimeMs);
       daySep.append(dayLabel);
       list.append(daySep);
+      previousBubble = null;
     }
     const isUnreadBoundary = showUnreadSeparator
       && !unreadSeparatorInserted
@@ -1105,6 +1134,7 @@ function renderLog(
       sep.append(label);
       list.append(sep);
       unreadSeparatorInserted = true;
+      previousBubble = null;
     }
 
     const bubble = document.createElement('div');
@@ -1118,7 +1148,15 @@ function renderLog(
     const autoKind = parsedText.callSummary ? 'call-tech' : (dmAttachments.length ? 'file-tech' : '');
     const bubbleKind = String(msg?.kind || autoKind || '').trim();
     bubble.className = `bubble ${msg.from}${bubbleKind ? ` ${bubbleKind}` : ''}`;
-    const emojiOnly = !parsedText.callSummary && !dmAttachments.length && !parsedText.replyRef && isTwemojiOnlyMessage(parsedText.displayText || '');
+    const currentBubble = msgTimeMs > 0 && ['in', 'out'].includes(msg.from)
+      && !parsedText.callSummary && !['system', 'call-tech'].includes(bubbleKind)
+      ? { from: msg.from, timeMs: msgTimeMs, node: bubble } : null;
+    const spacing = dmBubbleSpacing(previousBubble, currentBubble);
+    if (spacing !== 'normal') bubble.dataset.spacing = spacing;
+    if (spacing === 'joined') previousBubble.node.classList.add('has-next-in-series');
+    previousBubble = currentBubble;
+
+    const emojiOnly = !parsedText.contactLogin && !parsedText.callSummary && !dmAttachments.length && !parsedText.replyRef && isTwemojiOnlyMessage(parsedText.displayText || '');
     if (emojiOnly) {
       bubble.classList.add('bubble--emoji-only');
     }
@@ -1224,7 +1262,7 @@ function renderLog(
 
     const textNode = document.createElement('div');
     textNode.className = 'bubble-text';
-    renderMessageText(textNode, parsedText.displayText || '', navigate);
+    renderMessageText(textNode, parsedText.contactLogin ? parsedText.visibleText : parsedText.displayText || '', navigate);
     if (parsedText.replyRef) {
       const replyTarget = findMessageByBaseKey(messages, parsedText.replyRef.baseKey);
       if (replyTarget) {
@@ -1251,7 +1289,8 @@ function renderLog(
       }
     }
     if (!parsedText.callSummary && !dmAttachments.length) {
-      bubble.append(textNode);
+      if (parsedText.contactLogin) bubble.append(dmContacts.card(parsedText.contactLogin));
+      if (!parsedText.contactLogin || parsedText.visibleText) bubble.append(textNode);
     }
 
     const metaNode = document.createElement('div');
@@ -1383,7 +1422,7 @@ export function render({ navigate, route, chrome }) {
   let search = null; // открытый поиск: { input, counter, upBtn, downBtn, hits: [messageKey], index, layer }
   const renderChatLog = ({ scrollMode = 'latest', markAsRead = true } = {}) => {
     renderLog(log, chatId, {
-      onOpenActions: handleOpenActions,
+      dmContacts, onOpenActions: handleOpenActions,
       onRetry: retryTextMessage,
       navigate,
       markAsRead,
@@ -1510,6 +1549,7 @@ export function render({ navigate, route, chrome }) {
 
   const log = document.createElement('div');
   log.className = 'messages-log dm-messages-log';
+  const dmContacts = createDmContacts(authService, state.session.login, log);
 
   // Шапка пересоздаётся при выходе из поиска: chrome.setTopbar убирает прежнюю вместе с её меню.
   let chatHeaderParts = null;
@@ -1850,7 +1890,6 @@ export function render({ navigate, route, chrome }) {
   chrome?.setTopbar(buildChatHeader());
 
 
-  const fileTransferEnabledAtRender = isDmFileTransferEnabled();
   const form = document.createElement('form');
   form.className = 'chat-input dm-chat-input';
   form.translate = false;
@@ -1863,7 +1902,7 @@ export function render({ navigate, route, chrome }) {
     <!-- Выбранные файлы ждут здесь: можно убрать лишний и дописать подпись, отправка – одним сообщением. -->
     <div class="dm-file-queue" id="chat-file-queue" hidden></div>
     <div class="dm-composer-bar">
-      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('dialogs.modals.dm_attachments.title')}" title="${th('dialogs.modals.dm_attachments.title')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('clip')}</button>
+      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('dialogs.modals.dm_attachments.title')}" title="${th('dialogs.modals.dm_attachments.title')}">${iconHtml('clip')}</button>
       <div class="dm-field">
         <textarea class="input dm-input" name="message" rows="1" placeholder="${th('screens.chat_view.text_120')}" maxlength="12000" enterkeyhint="enter"></textarea>
       </div>
@@ -1998,7 +2037,7 @@ export function render({ navigate, route, chrome }) {
     form.classList.toggle('dm-chat-input--recording', recording);
     if (input) input.hidden = recording;
     if (emojiToggle) emojiToggle.hidden = recording;
-    fileToggle.hidden = recording || !fileTransferEnabled;
+    fileToggle.hidden = recording || (!fileTransferEnabled && Boolean(activeEdit));
   };
 
   // Микрофон, жесты, панель записи и эффект удаления принадлежат dm-voice-recorder.
@@ -2452,16 +2491,28 @@ export function render({ navigate, route, chrome }) {
   const handleOpenActions = (msg, event) => {
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
     const readState = resolveEffectiveReadState(getChatMessages(chatId), msg);
+    const login = parsed.contactLogin;
+    const contactActions = login ? [
+      ['profile', 'profile', () => navigate(makeProfileRoute(login))],
+      ['network', 'links', () => navigate(makeProfileLinksRoute(login))],
+    ] : null;
+    if (login && login.toLowerCase() !== state.session.login.toLowerCase()) {
+      contactActions.push(
+        ['message', 'chat', () => navigate('chat/' + encodeURIComponent(login))],
+        ['plus', dmContacts.linked(login) ? 'manage' : 'add', () => navigate(makeProfileManageRoute(login))],
+      );
+    }
     openMessageActionsMenu({
+      contactActions,
       anchorX: Number(event?.clientX || 0),
       anchorY: Number(event?.clientY || 0),
-      messageText: parsed?.displayText || msg?.text || '',
+      messageText: login || parsed?.displayText || msg?.text || '',
       infoText: (msg?.from === 'out' && readState.readAtMs > 0)
         ? t('screens.chat_view.text_105', { value1: formatMessageTime(readState.readAtMs) })
         : '',
       canReply: !msg.outboxId,
       canForward: true,
-      showReadAloud: isTextToSpeechReady,
+      showReadAloud: !login && isTextToSpeechReady,
       onCancelSend: msg.outboxId && !msg.outboxKey && msg.deliveryState !== 'sending'
         ? () => dismissTextMessage(msg) : null,
       canEdit: msg.outboxId ? msg.outboxEditable : msg?.from === 'out' && Number(msg?.messageType || 0) === 2 && !parsed?.callSummary && !(parsed?.fileAttachments?.length || parsed?.fileAttachment),
@@ -2646,7 +2697,7 @@ export function render({ navigate, route, chrome }) {
   let attachmentSheet = null;
   const openAttachments = () => {
     if (disposed || fileToggle.disabled || fileToggle.hidden || attachmentSheet) return;
-    if (!mobile) {
+    if (!mobile && (queuedFiles.length || activeEdit) && fileTransferEnabled) {
       fileInput.click();
       return;
     }
@@ -2725,9 +2776,32 @@ export function render({ navigate, route, chrome }) {
         fallback();
       }
     };
-    action('image', t('dialogs.modals.dm_attachments.gallery'), pick(mediaInput));
-    action('camera', t('screens.chat_view.text_115'), camera);
-    action('clip', t('screens.chat_view.text_117'), pick(fileInput));
+    if (fileTransferEnabled) {
+      if (mobile) {
+        action('image', t('dialogs.modals.dm_attachments.gallery'), pick(mediaInput));
+        action('camera', t('screens.chat_view.text_115'), camera);
+      }
+      action('clip', t('screens.chat_view.text_117'), pick(fileInput));
+    }
+    if (queuedFiles.length || activeEdit) return;
+    action('profile', t('dm_contact.title'), () => dmContacts.pick(sheet, async (login, caption) => {
+      const replying = activeReply;
+      const prefix = replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '';
+      const finalText = prefix + buildDmContactTechBlock(login) + sanitizeUserDmTextForSend(caption.trim());
+      const count = dmTextOverflow(finalText);
+      if (count) {
+        showToast(t('screens.chat_view.too_long', { count }), { kind: 'error' });
+        return false;
+      }
+      try {
+        await enqueueDm({ chatId, finalText });
+        onQueued(replying);
+        return true;
+      } catch {
+        if (!disposed) showToast(t('screens.chat_view.outbox_storage'), { kind: 'error' });
+        return false;
+      }
+    }));
   };
   fileToggle.addEventListener('click', openAttachments);
   for (const picker of [fileInput, mediaInput, photoInput, videoInput]) {
@@ -2900,7 +2974,7 @@ export function render({ navigate, route, chrome }) {
   logResizeObserver?.observe(log);
   chrome?.setComposer(form);
   renderLog(log, chatId, {
-    onOpenActions: handleOpenActions,
+    dmContacts, onOpenActions: handleOpenActions,
     onRetry: retryTextMessage,
     navigate,
     markAsRead: false,
@@ -2922,6 +2996,7 @@ export function render({ navigate, route, chrome }) {
   screen.cleanup = () => {
     if (disposed) return;
     disposed = true;
+    dmContacts.cleanup();
     attachmentSheet?.close();
     clearPreviews();
     activeEdit?.queued?.release();
