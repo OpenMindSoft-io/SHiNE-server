@@ -20,6 +20,9 @@ import utils.config.ShineSignatureConstants;
 import utils.crypto.Ed25519Util;
 
 import java.nio.charset.StandardCharsets;
+import server.logic.ws_protocol.JSON.ActiveConnectionsRegistry;
+import server.logic.ws_protocol.JSON.push.WsEventSender;
+import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import java.sql.Connection;
 import java.sql.SQLException;
 
@@ -30,6 +33,10 @@ public class Net_UpsertUserSetting_Handler implements JsonMessageHandler {
     @Override
     public Net_Response handle(Net_Request baseRequest, ConnectionContext ctx) {
         Net_UpsertUserSetting_Request req = (Net_UpsertUserSetting_Request) baseRequest;
+        if (ctx == null || !ctx.isAuthenticatedUser() || ctx.isRemoteAuthenticatedUser()
+                || ctx.getLogin() == null || !ctx.getLogin().equalsIgnoreCase(req.getLogin())) {
+            return NetExceptionResponseFactory.error(req, 403, "FORBIDDEN", "Требуется сеанс владельца");
+        }
         if (req.getLogin() == null || req.getLogin().isBlank()
                 || req.getSetting_type() == null
                 || req.getSetting_key() == null || req.getSetting_key().isBlank()
@@ -46,6 +53,14 @@ public class Net_UpsertUserSetting_Handler implements JsonMessageHandler {
         long timeMs = req.getTime_ms();
         String valueText = req.getValue_text() == null ? "" : req.getValue_text();
         long valueNum = req.getValue_num() == null ? 0L : req.getValue_num();
+        boolean deleting = "DeleteUserSetting".equals(req.getOp());
+        if (deleting != SettingsSnapshot.DELETED.equals(valueText) || (deleting && valueNum != 0)) {
+            return NetExceptionResponseFactory.error(req, 400, "BAD_DELETE", "Некорректная метка удаления");
+        }
+        if (!deleting && settingType == 2 && "ordered".equals(settingKey)
+                && !SettingsSnapshot.validPins(valueText)) {
+            return NetExceptionResponseFactory.error(req, 400, "BAD_PINS", "Допускается до пяти разных чатов");
+        }
         String clientKeyB64 = req.getClient_key().trim();
         String signatureB64 = req.getSignature().trim();
 
@@ -90,7 +105,37 @@ public class Net_UpsertUserSetting_Handler implements JsonMessageHandler {
                 UserSettingEntry entry = new UserSettingEntry(
                         login, settingType, settingKey, timeMs,
                         valueText, valueNum, clientKeyB64, signatureB64);
-                UserSettingsDAO.getInstance().upsertIfNewer(c, entry);
+                if (!login.equals(user.getLogin())) {
+                    return NetExceptionResponseFactory.error(req, 400, "BAD_LOGIN", "Используйте регистр логина владельца");
+                }
+                var dao = UserSettingsDAO.getInstance();
+                String hash;
+                c.setAutoCommit(false);
+                try {
+                    try (var lock = c.prepareStatement("SELECT pg_advisory_xact_lock(hashtext(?))")) {
+                        lock.setString(1, "settings:" + login);
+                        lock.execute();
+                    }
+                    var previous = dao.getByLoginTypeKey(c, login, settingType, settingKey);
+                    String base = previous == null ? "" : previous.getSignature();
+                    if ((req.getBase_signature() != null && !req.getBase_signature().equals(base))
+                            || dao.upsertIfNewer(c, entry) == 0) {
+                        c.rollback();
+                        return NetExceptionResponseFactory.error(req, 409, "SETTING_CONFLICT", "Настройка изменилась");
+                    }
+                    hash = SettingsSnapshot.hash(dao.getByLogin(c, login));
+                    c.commit();
+                } catch (Exception failure) {
+                    c.rollback();
+                    throw failure;
+                }
+                var event = JsonNodeFactory.instance.objectNode().put("settings_hash", hash);
+                for (var target : ActiveConnectionsRegistry.getInstance().getByLogin(login)) {
+                    if (target.isAuthenticatedUser() && !target.isRemoteAuthenticatedUser()
+                            && login.equalsIgnoreCase(target.getLogin())) {
+                        WsEventSender.sendEvent(target, "UserSettingsChanged", java.util.UUID.randomUUID().toString(), event);
+                    }
+                }
 
                 Net_UpsertUserSetting_Response resp = new Net_UpsertUserSetting_Response();
                 resp.setOp(req.getOp());

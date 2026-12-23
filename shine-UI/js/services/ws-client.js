@@ -79,7 +79,8 @@ export class WsJsonClient {
 
   isSessionReady() {
     return this.connectionGeneration > 0
-      && this.sessionReadyGeneration === this.connectionGeneration;
+      && this.sessionReadyGeneration === this.connectionGeneration
+      && this.ws?.readyState === WebSocket.OPEN;
   }
 
   async open() {

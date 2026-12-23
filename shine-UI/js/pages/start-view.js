@@ -1,6 +1,8 @@
 import { t } from '../i18n/index.js';
 import { clearStartHint } from '../state.js';
 import { createShineWordmark } from '../components/shine-wordmark.js';
+import { confirmDialog } from '../components/confirm-dialog.js';
+import { canInstallPwa, isStandalonePwaMode, promptPwaInstall } from '../services/pwa-install-service.js';
 
 export const pageMeta = { id: 'start-view', get title() { return t('screens.start_view.text_001'); }, showAppChrome: false };
 
@@ -51,6 +53,26 @@ export function render({ navigate }) {
   registerButton.textContent = t('screens.start_view.text_004');
   registerButton.addEventListener('click', () => navigate('registration-intro-view'));
 
+  const installGuideButton = document.createElement('button');
+  installGuideButton.className = 'secondary-btn start-install-guide';
+  installGuideButton.type = 'button';
+  installGuideButton.textContent = t('screens.start_view.install_guide_button');
+  installGuideButton.hidden = isStandalonePwaMode();
+  installGuideButton.addEventListener('click', async () => {
+    const available = canInstallPwa();
+    const install = await confirmDialog({
+      title: t('screens.start_view.install_guide_title'),
+      text: t('screens.start_view.install_guide_text'),
+      confirmLabel: t(available ? 'screens.start_view.install_now' : 'screens.start_view.got_it'),
+      cancelLabel: t('screens.start_view.close'),
+      infoOnly: !available,
+    });
+    if (available && install) {
+      const result = await promptPwaInstall();
+      if (result.outcome === 'accepted') installGuideButton.hidden = true;
+    }
+  });
+
   const languageButton = document.createElement('button');
   languageButton.className = 'text-btn start-language-link';
   languageButton.type = 'button';
@@ -66,7 +88,7 @@ export function render({ navigate }) {
   settingsButton.textContent = t('screens.start_view.text_005');
   settingsButton.addEventListener('click', () => navigate('entry-settings-view'));
 
-  actions.append(loginButton, registerButton, languageButton, settingsButton);
+  actions.append(loginButton, registerButton, installGuideButton, languageButton, settingsButton);
   screen.append(logoWrap, brandBlock, actions);
   // Экран монтируется сразу после render – тогда и подхватываем анимацию знака с заставки.
   queueMicrotask(() => continueSplashAnimations(logoWrap));

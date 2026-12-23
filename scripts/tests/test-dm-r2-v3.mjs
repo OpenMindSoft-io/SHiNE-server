@@ -80,15 +80,37 @@ assert.equal(DM_FILE_CHUNK_BYTES, 64 * MB);
 const data = new Uint8Array(DM_FILE_CHUNK_BYTES + 137);
 for (let i = 0; i < data.length; i++) data[i] = i % 251;
 const file = new File([data], 'movie.bin', { type: 'application/octet-stream' });
-const upload = await encryptAndUploadDmFile({
-  file, login: 'alice', sessionId: 'test-session', wsUrl: 'wss://shineup.me/ws',
-});
+const args = { login: 'alice', sessionId: 'test-session', wsUrl: 'wss://shineup.me/ws', sourceId: 'item/0' };
+const requests = globalThis.fetch;
+const savedSessionKey = session.sessionPrivPkcs8;
+session.sessionPrivPkcs8 = '';
+await assert.rejects(encryptAndUploadDmFile({ ...args, file }), { code: 'DM_SENDER_KEY', permanent: true });
+assert.equal(signedRequests, 0);
+session.sessionPrivPkcs8 = savedSessionKey;
+let checkpoint;
+const saveCheckpoint = async row => { checkpoint = structuredClone(row); };
+globalThis.fetch = async (url, opts) => {
+  if (opts.method === 'PUT' && putRequests === 1) throw Error('offline');
+  return requests(url, opts);
+};
+await assert.rejects(encryptAndUploadDmFile({ ...args, file, saveCheckpoint }), /offline/);
+assert.equal(stored.size, 1);
+assert.ok(checkpoint?.chunks?.length, 'прогресс зафиксирован до повтора');
+globalThis.fetch = requests;
+const reads = [];
+const resumedFile = { name: file.name, size: file.size, type: file.type,
+  slice(start, end) { reads.push(start); return file.slice(start, end); } };
+await assert.rejects(encryptAndUploadDmFile({ ...args, file: { ...resumedFile,
+  slice: () => new Blob([new Uint8Array(137)]) }, checkpoint, saveCheckpoint }), /изменился/);
+const beforeResume = signedRequests;
+const upload = await encryptAndUploadDmFile({ ...args, file: resumedFile, checkpoint, saveCheckpoint });
+assert.deepEqual(reads, [DM_FILE_CHUNK_BYTES], 'готовая часть не читается и не отправляется повторно');
 assert.equal(upload.version, 3);
 assert.equal(upload.chunkCount, 2);
 assert.equal(upload.chunkSize, 64 * MB);
 assert.equal(stored.size, 3); // ciphertext block 0, block 1, encrypted manifest
 assert.equal(putRequests, 3);
-assert.equal(signedRequests, 3);
+assert.equal(signedRequests - beforeResume, 3); // проверка первой части, повтор второй и манифест
 assert.match(upload.url, /^https:\/\/dm-files\.shineup\.me\/[1-9A-HJ-NP-Za-km-z]+$/);
 const dataObjects = [...stored.entries()].filter(([id]) => id !== upload.id);
 assert.deepEqual(dataObjects.map(([, bytes]) => bytes.byteLength), [64 * MB + 16, 137 + 16]);

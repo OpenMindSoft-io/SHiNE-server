@@ -19,7 +19,7 @@ const cacheObj={
   async put(key, response){stateDb.set(key, response)},
 };
 const context={
- async resolveDmPushPreview(payload, emit, trace) { previewCalls++; liveEvents.splice(0).forEach(emit); trace('test_preview'); return previewHook ? previewHook(payload) : previewHidden ? '' : previewText; },
+ async resolveDmPushPreview(payload, emit, trace) { previewCalls++; liveEvents.splice(0).forEach(emit); trace('test_preview'); return previewHook ? previewHook(payload, trace) : previewHidden ? '' : previewText; },
  async getDmPreviewSession() { return activeSession; },
  async saveDmPreviewDiagnostics(value) { traces.push(value); },
  async isDmPreviewHidden() { return previewHidden; },
@@ -34,7 +34,7 @@ const context={
    skipWaiting(){},
  },
  caches:{async open(){return cacheObj}},
- Response, URL, Promise, Date, Number, String, Math, Map, Object, JSON, encodeURIComponent,
+ setTimeout, Response, URL, Promise, Date, Number, String, Math, Map, Object, JSON, encodeURIComponent,
 };
 vm.createContext(context);
 vm.runInContext(fs.readFileSync(path.resolve(__dirname, '../firebase-messaging-sw.js'),'utf8').replace(/^import .*;\n/gm, ''), context);
@@ -110,5 +110,20 @@ async function read(to,from){const pending=[];events.message({data:{type:'SHINE_
    activeSession={...activeSession,sessionId:'session'};
  }
  assert(!JSON.stringify(traces).includes('must not display'));
+ let tries = 0;
+ previewHook = (_, trace) => {
+   if (++tries === 1) { trace('session_lock_busy'); return ''; }
+   return 'after retry';
+ };
+ await push(dm('retry', 7000, 'Retry'));
+ assert.strictEqual(tries, 2);
+ assert.strictEqual(registrations.at(-1).options.body, 'after retry');
+ assert.strictEqual(registrations.at(-1).options.silent, true);
+ stateDb.set('/__shine/dm-muted.json',new Response(JSON.stringify({anna:{quiet:0}})));
+ previewHidden=true;
+ await push({kind:'new_message',toLogin:'Anna',fromLogin:'Quiet',messageKey:'q1',unreadCount:1,notificationVersionMs:8000});
+ assert.strictEqual(registrations.at(-1).options.data.messageKey,'q1');
+ assert.strictEqual(registrations.at(-1).options.silent,true);
+ assert.strictEqual(registrations.at(-1).options.renotify,false);
  console.log('PASS: 5 alerts, tags per conversation, counter, replay suppression, late-push ordering, read close and newer-push delivery');
 })().catch(e=>{console.error(e);process.exitCode=1});

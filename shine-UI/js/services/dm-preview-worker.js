@@ -1,3 +1,5 @@
+import { getStoredDmEnvelope } from './message-store.js';
+import { loadOfflineSession } from './offline-session.js';
 import { AuthService } from './auth-service.js';
 import { importPkcs8Ed25519, signBase64 } from './crypto-utils.js';
 import { loadSessionMaterial } from './key-vault.js';
@@ -134,7 +136,14 @@ async function getBackgroundPreview(payload, session, signal, onRealtimeEvent, t
   trace('ws_connect');
   const ws = temporarySocket(url.href, signal, event => {
     const notification = realtimeNotification(event, session);
-    if (notification) onRealtimeEvent(notification);
+    if (notification?.kind === 'new_message') {
+      // Only the local callback receives this promise. Never serialize the blob into push data.
+      const preview = loadOfflineSession(session.login, session.sessionId).then(saved => fetchDmPreview({
+        auth: new AuthService(url.href), payload: notification, login: session.login, storagePwd: saved?.storagePwd,
+        getDirectMessages: async () => ({ messages: [event.payload] }),
+      })).catch(() => '');
+      onRealtimeEvent(notification, preview);
+    } else if (notification) onRealtimeEvent(notification);
   }, trace);
   try {
     const { nonce } = await ws.request('SessionChallenge', { sessionId: session.sessionId });
@@ -168,12 +177,29 @@ export async function resolveDmPushPreview(payload, onRealtimeEvent = () => {}, 
       const session = await getDmPreviewSession();
       if (!session) { trace('session_locator_missing'); return ''; }
       if (!dmPreviewTarget(payload, session.login)) { trace('invalid_target'); return ''; }
+      // A suspended page may already have persisted the incoming envelope.
+      const cached = await getStoredDmEnvelope(session.login, payload.messageKey).catch(() => null);
+      check(signal);
+      if (cached?.readAtMs) { trace('message_already_read'); return ''; }
+      if (cached && !(payload.unreadCount > 1)) {
+        const saved = await loadOfflineSession(session.login, session.sessionId).catch(() => null);
+        const local = await fetchDmPreview({ auth: new AuthService(session.serverUrl), payload,
+          login: session.login, storagePwd: saved?.storagePwd,
+          getDirectMessages: async () => ({ messages: [cached] }),
+        }).catch(() => '');
+        if (local) { trace('local_preview_ready'); return local; }
+      }
+      check(signal);
       const pages = await windows();
       if (pages.length) {
         // If a page exists but is suspended/unavailable, fall back; don't take over its session.
-        const page = pages.find((item) => item.focused) || pages[0];
+        const candidates = pages.slice().sort((a,b) => Number(b.focused) - Number(a.focused)).slice(0, 3);
         trace('window_request');
-        return askWindow(page, payload, signal, trace);
+        return Promise.any(candidates.map(async page => {
+          const text = await askWindow(page, payload, signal, trace);
+          if (!text) throw new Error('no preview');
+          return text;
+        })).catch(() => '');
       }
       // Web Locks also serializes page resumeSession with the worker's login.
       // Without it, don't risk stealing the live connection on page launch.

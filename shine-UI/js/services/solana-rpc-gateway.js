@@ -1,4 +1,12 @@
 /** Solana JSON-RPC transport. Network selection belongs to the connected SHiNE server. */
+import { t } from '../i18n/index.js';
+
+let sessionAvailable;
+export function setWalletSessionCheck(check) { sessionAvailable = check; }
+export function requireWalletConnection() {
+  if (globalThis.navigator?.onLine === false || sessionAvailable?.() === false) throw new Error(t('storage.online'));
+}
+
 export const DEVNET_FAUCET_RPC = 'https://api.devnet.solana.com';
 let cluster = '';
 export function setSolanaCluster(value) {
@@ -42,6 +50,7 @@ export async function confirmSolanaTransactionHttp(connection, signature, {
   throw new Error(`Solana transaction confirmation timed out: ${signature}`);
 }
 export async function sendAndConfirmSolanaHttp(connection, transaction, signers) {
+  requireWalletConnection();
   const latest = await connection.getLatestBlockhash('confirmed');
   transaction.recentBlockhash = latest.blockhash;
   if (!transaction.feePayer && signers?.[0]) transaction.feePayer = signers[0].publicKey;

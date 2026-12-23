@@ -3,7 +3,7 @@
  * SHiNE validates and compiles them, signs locally, and sends via its current Solana RPC.
  * This is not a security audit. Unknown instruction shapes are rejected (fail closed).
  */
-import { getSolanaCluster, confirmSolanaTransactionHttp } from './solana-rpc-gateway.js';
+import { requireWalletConnection, getSolanaCluster, confirmSolanaTransactionHttp } from './solana-rpc-gateway.js';
 import { loadSolanaWeb3 } from '../vendor/solana-web3-loader.js';
 import { associatedTokenAddress, USDT_MAINNET_MINT, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID, toAtomicAmount, formatAtomicAmount } from './solana-usdt-service.js';
 import { bytesToBase58 } from './crypto-utils.js';
@@ -283,6 +283,7 @@ export async function buildVerifiedSwapTransaction({ endpoint, walletAddress, bu
 
 /** The caller must have shown the exact quote and obtained explicit user consent before this. */
 export async function executeJupiterSwap({ endpoint, fromKeypair, prepared }) {
+  requireWalletConnection();
   assertMainnet();
   if (!prepared || Date.now() - prepared.fetchedAt > 30_000) throw new Error('Котировка устарела. Получите новую перед подтверждением.');
   const address = fromKeypair.publicKey.toBase58();

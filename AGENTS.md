@@ -16,6 +16,7 @@
 | Блокчейн, Arweave | `SHiNE-server/shine-server-blockchain/` | `docs/Blockchain/README.md` |
 | Личные сообщения | сервер и `shine-UI/` | `docs/Personal_Messages/README.md`, локальный `AGENTS.md` |
 | Браузерный UI | `shine-UI/` | `shine-UI/AGENTS.md`, `docs/UI-Design/README.md` |
+| Настройки клиентов на сервере | `shine-UI/js/services/user-settings-service.js`, `SHiNE-server/` | [Синхронизация и добавление настройки](docs/API/13_User_Settings_API.md), локальные инструкции UI и сервера |
 | Solana/Anchor | `shine-solana/shine/` | локальный `AGENTS.md`, `docs/Solana_Architecture/README.md` |
 | Регистратор ESP32 | `ESP32/` | `ESP32/AGENTS.md`, инструкции конкретного устройства |
 | Деплой и резервные копии | `deploy/` | `deploy/AGENTS.md`, `../SHiNE-local/deploy/backup/AGENTS.md` (локально) |

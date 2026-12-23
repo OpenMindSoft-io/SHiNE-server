@@ -256,9 +256,9 @@ tasks.register('startLocal', Exec) {
 
       SPA_SERVER_SCRIPT="${file('scripts/local_spa_server.py').absolutePath}"
       if command -v python3 >/dev/null 2>&1; then
-        SHINE_UI_PORT="\$WEB_PORT" python3 "\$SPA_SERVER_SCRIPT"
+        SHINE_BACKEND_PORT="\$WS_PORT" SHINE_UI_PORT="\$WEB_PORT" python3 "\$SPA_SERVER_SCRIPT"
       else
-        SHINE_UI_PORT="\$WEB_PORT" python "\$SPA_SERVER_SCRIPT"
+        SHINE_BACKEND_PORT="\$WS_PORT" SHINE_UI_PORT="\$WEB_PORT" python "\$SPA_SERVER_SCRIPT"
       fi
     """
 }

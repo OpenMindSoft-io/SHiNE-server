@@ -69,3 +69,7 @@ button.thread-quote:active { background: var(--surface); }
 .thread-reply-guest { width: 100%; display: grid; }
 
 .thread-comment__actions > .thread-comment__like-count { min-width: 28px; padding-inline: 4px; font-variant-numeric: tabular-nums; text-decoration: underline dotted; text-underline-offset: 3px; }
+.thread-comment__name { display: grid; text-align: start; }
+.thread-comment__name span { overflow: hidden; text-overflow: ellipsis; }
+.thread-comment__login { font-size: .8125rem; font-weight: 400; color: var(--text-secondary); }
+.thread-comment__text, .thread-node .channel-message-body { cursor: pointer; }

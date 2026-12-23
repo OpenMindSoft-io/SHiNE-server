@@ -4,6 +4,7 @@ import { AuthService } from './services/auth-service.js';
 import { getLanguage, setLanguage } from './i18n/index.js';
 import { closeDmNotification } from './services/dm-push-notifications.js';
 import { listStoredMessages, putStoredMessage, deleteStoredMessage, clearStoredMessages } from './services/message-store.js';
+import { saveOfflineSession, deleteOfflineSession } from './services/offline-session.js';
 import { readSolanaEndpointSettings, validateHttpEndpoint, verifyCustomSolanaCluster } from './services/solana-endpoint-settings.js';
 import { rpcEndpointFromShineHttp, setSolanaCluster } from './services/solana-rpc-gateway.js';
 import {
@@ -15,6 +16,7 @@ import {
 import { emptyPasswordWords } from './services/password-words.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const AUTO_START_KEY = 'SHiNE-autoStart';
 const SESSION_STORAGE_KEY = 'shine-ui-current-session-v1';
 const PROFILES_STORAGE_KEY = 'shine-ui-profiles-v1';
 const ACTIVE_PROFILE_STORAGE_KEY = 'shine-ui-active-profile-v1';
@@ -342,6 +344,8 @@ function persistStoredReactions(reactions) {
 function persistSession(session) {
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    if (session.login && session.sessionId && !session.isLocalDemo) localStorage.setItem(AUTO_START_KEY, '1');
+    else localStorage.removeItem(AUTO_START_KEY);
   } catch {
     // ignore quota/storage errors for prototype
   }
@@ -349,6 +353,7 @@ function persistSession(session) {
 
 function clearStoredSession() {
   try {
+    localStorage.removeItem(AUTO_START_KEY);
     localStorage.removeItem(SESSION_STORAGE_KEY);
   } catch {
     // ignore
@@ -413,6 +418,7 @@ function persistEntrySettings(settings) {
 
 export function clearBrowserClientData() {
   const localKeys = [
+    AUTO_START_KEY,
     SESSION_STORAGE_KEY,
     REACTIONS_STORAGE_KEY,
     WEB_PUSH_SUBSCRIPTION_KEY,
@@ -461,13 +467,13 @@ function createInitialState({ withStoredSession = true } = {}) {
     knownMessageKeys: {},
     pendingOutgoingReadByBaseKey: {},
     pendingIncomingReadByBaseKey: {},
-    outgoingTempSeq: 1,
     notificationsTab: 'replies',
     notificationUnreadTotal: 0,
     userCounters: { dmUnreadCount: 0, channelsUnreadCount: 0, notificationsUnreadCount: 0, notifications: { replies: 0, connections: 0, events: 0 } },
     pageLabelCollapsed: false,
     session: {
       isAuthorized: storedLocalDemo,
+      isServerAuthorized: storedLocalDemo,
       isLocalDemo: storedLocalDemo,
       login: storedSession?.login || '',
       sessionId: storedSession?.sessionId || '',
@@ -518,6 +524,7 @@ function createInitialState({ withStoredSession = true } = {}) {
   };
 }
 
+import { setFileCacheOwner } from './services/file-cache.js';
 export const state = createInitialState();
 
 export const authService = new AuthService(state.entrySettings.shineServer);
@@ -535,6 +542,7 @@ authService.setActiveSessionContext({
 });
 let onSessionReset = null;
 let onSessionAuthorized = null;
+let offlineSessionSave = Promise.resolve();
 
 function parseMessageTimeFromKey(rawKey) {
   const value = String(rawKey || '').trim();
@@ -627,8 +635,11 @@ function removeStoredMessageRecord(messageKey) {
 }
 
 export async function hydrateMessagesFromStore() {
+  if (!state.session.isAuthorized || !state.session.storagePwdInMemory) return;
+  const ownerLogin = String(state.session.login || '').trim().toLowerCase();
   try {
-    const rows = await listStoredMessages(state.session.login);
+    const rows = await listStoredMessages(ownerLogin);
+    if (!state.session.isAuthorized || String(state.session.login || '').trim().toLowerCase() !== ownerLogin) return;
     const touchedChats = new Set();
     rows
       .sort((a, b) => Number(a?.ts || 0) - Number(b?.ts || 0))
@@ -704,55 +715,31 @@ export function addIncomingMessage(chatId, text, messageId = '') {
   return true;
 }
 
-export function addOutgoingPendingMessage(chatId, text) {
-  const msg = String(text || '').trim();
-  if (!msg) return null;
-  const tempId = `tmp-${Date.now()}-${state.outgoingTempSeq++}`;
-  getChatMessages(chatId).push({
-    from: 'out',
-    text: msg,
-    tempId,
-    firstTick: false,
-    secondTick: false,
-    unread: false,
-    createdAtMs: Date.now(),
-  });
-  sortChatMessagesInPlace(chatId);
-  return tempId;
-}
-
-// Неотправленное сообщение убирается из ленты: текст возвращается в поле ввода или отправка
-// повторяется – и в ленте не остаётся «часиков», которые уже никогда не станут галочкой.
-export function removeOutgoingPending(tempId) {
-  if (!tempId) return;
-  Object.keys(state.chats || {}).forEach((chatId) => {
-    const list = getChatMessages(chatId);
-    const index = list.findIndex((item) => item?.tempId === tempId);
-    if (index >= 0) list.splice(index, 1);
-  });
-}
-
-export function markOutgoingSent(tempId, {
-  messageKey = '',
-  baseKey = '',
-  deliveryState = 'accepted',
-} = {}) {
-  if (!tempId) return;
-  const keys = Object.keys(state.chats || {});
-  keys.forEach((chatId) => {
-    const list = getChatMessages(chatId);
-    const row = list.find((item) => item?.tempId === tempId);
-    if (!row) return;
-    row.firstTick = true;
-    row.messageKey = messageKey || row.messageKey || '';
-    row.baseKey = baseKey || row.baseKey || '';
-    row.deliveryState = String(deliveryState || row.deliveryState || 'accepted');
-    if (messageKey) {
-      state.knownMessageKeys[messageKey] = true;
-      persistMessageRecord(chatId, row);
-    }
-    sortChatMessagesInPlace(chatId);
-  });
+export function updateDmOutboxRow(item, status, progress) {
+  const rows = getChatMessages(item.chatId);
+  const index = rows.findIndex(row => row.outboxId === item.id);
+  if (status === 'removed') {
+    if (index >= 0) rows.splice(index, 1);
+    return;
+  }
+  const row = rows[index] || {
+    from: 'out', outboxId: item.id,
+    tempId: `tmp-${item.createdAt}-${item.id}`, createdAtMs: item.createdAt,
+    outboxRevision: item.revision?.revisionTimeMs || 0,
+    firstTick: false, secondTick: false, unread: false,
+  };
+  row.deliveryState = status;
+  row.outboxKey = item.pair?.localBaseKey || '';
+  row.text = (item.replyBlock || '') + item.finalText;
+  row.outboxEditable = !item.pair && !item.voice && (status === 'waiting' || status === 'failed');
+  row.draftFiles ??= item.files?.map((file, index) => ({ ...file, index, draftId: item.id, mm: file.type }));
+  row.outboxCaption = Boolean(item.files?.length);
+  row.outboxFailure = item.failure || '';
+  row.uploadPercent = status === 'uploading' ? progress : null;
+  if (index < 0) {
+    rows.push(row);
+    sortChatMessagesInPlace(item.chatId);
+  }
 }
 
 export function markOutgoingDeliveryState({
@@ -869,9 +856,14 @@ export function addSignedMessageToChat({
   const id = String(messageKey || '').trim();
   if (!normalizedChatId || !id) return false;
   const list = getChatMessages(normalizedChatId);
+  const nextRevision = Number(revisionTimeMs || 0);
+  // После таймаута подтверждение может прийти только с историей или с другой сессии.
+  if (from === 'out' && baseKey) {
+    const failed = list.findIndex(row => row.outboxKey === baseKey && row.outboxRevision <= nextRevision);
+    if (failed >= 0) list.splice(failed, 1);
+  }
   const existingIndex = list.findIndex((row) => String(row?.messageKey || '').trim() === id);
   const existing = existingIndex >= 0 ? list[existingIndex] : null;
-  const nextRevision = Number(revisionTimeMs || 0);
   const currentRevision = Number(existing?.revisionTimeMs || 0);
 
   if (existing && Number.isFinite(currentRevision) && nextRevision < currentRevision) {
@@ -897,7 +889,9 @@ export function addSignedMessageToChat({
   row.messageType = Number(messageType || 0);
   row.rawBlobB64 = String(rawBlobB64 || '');
   row.revisionTimeMs = nextRevision;
-  row.deliveryState = String(deliveryState || existing?.deliveryState || (row.from === 'out' ? 'accepted' : ''));
+  if (!(nextRevision === currentRevision && row.deliveryState === 'delivered' && deliveryState === 'accepted')) {
+    row.deliveryState = String(deliveryState || existing?.deliveryState || (row.from === 'out' ? 'accepted' : ''));
+  }
   row.unread = row.from === 'in' ? Boolean(unread) : false;
   row.refBaseKey = String(refBaseKey || '');
   row.firstTick = row.from === 'out';
@@ -941,7 +935,7 @@ export function deleteSignedMessageByBaseKey(chatId, baseKey) {
   let changed = false;
   for (let i = list.length - 1; i >= 0; i -= 1) {
     const row = list[i];
-    if (String(row?.baseKey || '').trim() !== normalizedBaseKey) continue;
+    if (String(row?.baseKey || row?.outboxKey || '').trim() !== normalizedBaseKey) continue;
     changed = true;
     removeStoredMessageRecord(String(row?.messageKey || '').trim());
     list.splice(i, 1);
@@ -1183,10 +1177,13 @@ export function authorizeSession({
 } = {}) {
   const localDemo = Boolean(isLocalDemo && isLocalPreviewHost());
   state.session.isAuthorized = true;
+  state.session.isServerAuthorized = true;
   state.session.isLocalDemo = localDemo;
   state.session.login = login;
   state.session.sessionId = sessionId;
+  setFileCacheOwner(login);
   state.session.storagePwdInMemory = storagePwd;
+  if (!localDemo) offlineSessionSave = offlineSessionSave.then(() => saveOfflineSession(login, sessionId, storagePwd)).catch(() => {});
   persistSession({
     isAuthorized: true,
     isLocalDemo: localDemo,
@@ -1200,6 +1197,18 @@ export function authorizeSession({
   if (onSessionAuthorized) {
     onSessionAuthorized();
   }
+}
+
+export function unlockOfflineSession({ login, sessionId, storagePwd }) {
+  if (!login || !sessionId || !storagePwd) return false;
+  state.session.isAuthorized = true;
+  state.session.isServerAuthorized = false;
+  state.session.login = login;
+  state.session.sessionId = sessionId;
+  setFileCacheOwner(login);
+  state.session.storagePwdInMemory = storagePwd;
+  authService.setActiveSessionContext({ login, sessionId });
+  return true;
 }
 
 export function isLocalDemoAvailable() {
@@ -1271,9 +1280,9 @@ function resetStateForSignedOut() {
   state.knownMessageKeys = next.knownMessageKeys;
   state.pendingOutgoingReadByBaseKey = next.pendingOutgoingReadByBaseKey;
   state.pendingIncomingReadByBaseKey = next.pendingIncomingReadByBaseKey;
-  state.outgoingTempSeq = next.outgoingTempSeq;
   state.notificationsTab = next.notificationsTab;
   state.pageLabelCollapsed = next.pageLabelCollapsed;
+  setFileCacheOwner('');
   state.session = next.session;
   state.startHint = next.startHint;
   state.entrySettings = next.entrySettings;
@@ -1291,7 +1300,7 @@ function resetStateForSignedOut() {
 
 async function tryCloseCurrentSessionOnServer() {
   const currentSessionId = String(state.session.sessionId || '').trim();
-  if (!state.session.isAuthorized || state.session.isLocalDemo || !currentSessionId) return;
+  if (!state.session.isAuthorized || state.session.isLocalDemo || !currentSessionId || !authService.ws.isSessionReady()) return;
 
   try {
     await authService.closeSession(currentSessionId);
@@ -1305,8 +1314,14 @@ async function tryCloseCurrentSessionOnServer() {
   }
 }
 
-export async function terminateCurrentSession({ infoMessage = '', closeServerSession = false, notifySessionReset = true } = {}) {
+export async function terminateCurrentSession({ infoMessage = '', closeServerSession = false, notifySessionReset = true, fromOtherTab = false } = {}) {
   const signedOutLogin = String(state.session.login || '').trim();
+  const signedOutSessionId = String(state.session.sessionId || '').trim();
+  await offlineSessionSave.catch(() => {});
+  await deleteOfflineSession(signedOutLogin, signedOutSessionId).catch(() => {});
+  if (!fromOtherTab && signedOutLogin && signedOutSessionId) {
+    try { localStorage.setItem('shine-ui-session-ended-v1', JSON.stringify({ login: signedOutLogin, sessionId: signedOutSessionId, at: Date.now() })); } catch {}
+  }
   await setDmPreviewSession(null).catch(() => {});
   if (closeServerSession) {
     await tryCloseCurrentSessionOnServer();
@@ -1324,15 +1339,20 @@ export async function terminateCurrentSession({ infoMessage = '', closeServerSes
   if (infoMessage) {
     state.startHint = infoMessage;
   }
-  try {
-    await authService.reconnect(state.entrySettings.shineServer);
-  } catch {
-    // ignore reconnect errors on sign out
-  }
   if (notifySessionReset && onSessionReset) {
     onSessionReset();
   }
 }
+
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('storage', (event) => {
+  if (event.key !== 'shine-ui-session-ended-v1' || !event.newValue) return;
+  try {
+    const ended = JSON.parse(event.newValue);
+    if (String(ended.login || '').toLowerCase() !== String(state.session.login || '').toLowerCase()
+      || ended.sessionId !== state.session.sessionId) return;
+    void terminateCurrentSession({ fromOtherTab: true, closeServerSession: false });
+  } catch { /* ignore malformed event */ }
+});
 
 export async function closeCurrentSessionAndSignOut({ infoMessage = '' } = {}) {
   await terminateCurrentSession({ infoMessage, closeServerSession: true });

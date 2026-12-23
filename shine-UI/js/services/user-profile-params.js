@@ -4,6 +4,7 @@ import { authService, state } from '../state.js';
 import { validateArweaveTxId } from './arweave-file-service.js';
 import { validatePublicPiecesRoot } from './public-pieces-root.js';
 import { buildAvatarReference, parseAvatarReference } from './avatar-reference.js';
+import { readOfflineData, writeOfflineData } from './offline-data-store.js';
 
 export const profileFieldDefs = [
   { key: 'first_name', readKeys: ['first_name'], get label() { return t('remaining.profile_fields.first_name'); }, get placeholder() { return t('remaining.profile_fields.enter_your_first_name'); } },
@@ -80,8 +81,21 @@ function loadLatestByAliasesFromItems(items, aliases) {
   return latest;
 }
 
-export async function loadProfileSnapshot(login) {
-  const payload = await authService.listUserParams(login);
+export async function loadProfileSnapshot(login, { cachedOnly = false } = {}) {
+  const key = `profile|${String(login || '').trim().toLowerCase()}`;
+  let payload;
+  if (cachedOnly || !authService.ws.isSessionReady()) payload = (await readOfflineData(key).catch(() => null))?.data;
+  if (cachedOnly && !payload) return null;
+  try {
+    if (!payload) {
+      payload = await authService.listUserParams(login);
+      void writeOfflineData(key, payload).catch(() => {});
+    }
+  } catch (error) {
+    const saved = await readOfflineData(key).catch(() => null);
+    if (!saved?.data) throw error;
+    payload = saved.data;
+  }
   const items = normalizeListItems(payload);
 
   const fields = [];

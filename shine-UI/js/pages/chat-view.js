@@ -1,10 +1,14 @@
+import { resolveDraftMedia } from '../services/dm-outbox-store.js';
 import { invalidateDmListSnapshot } from '../services/dm-list-snapshot.js';
+import { dmTextOverflow } from '../services/auth-service.js';
+import { enqueueDm, changeQueuedDm, beginQueuedDmEdit } from '../services/dm-outbox-runtime.js';
 import { familyKind, flagsFromGraph, socialKind, SOCIAL_KINDS, hasKind, applyRelationChoice } from '../services/relation-kinds.js';
 import { accountTypeLabelKey } from '../services/account-voting.js';
 import { shareForChat, finishShare, isShareSending, setShareSending } from '../services/share-flow.js';
 import { formatDate, formatDateTime } from '../i18n/format.js';
 import { t, th } from '../i18n/index.js';
 import { appendShineMessageLinks } from '../services/shine-message-links.js';
+import { SHINE_CONNECTIONS_LOGO_SRC } from '../components/shine-logo.js';
 import { iconHtml } from '../components/ui-icon.js';
 import { createSearchTopBar, createTopBar } from '../components/topbar.js';
 import { createDropdownMenu } from '../components/dropdown-menu.js';
@@ -14,14 +18,12 @@ import { directMessages } from '../mock-data.js';
 import {
   addAppLogEntry,
   addSignedMessageToChat,
-  addOutgoingPendingMessage,
   deleteConversationMessagesBefore,
+  deleteSignedMessageByBaseKey,
   getChatMessages,
   markChatRead,
-  markOutgoingSent,
   markReadReceiptSentByBaseKey,
   normalizeDmChatId,
-  removeOutgoingPending,
   authService,
   getRememberedDmPeer,
   rememberDmPeer,
@@ -40,15 +42,16 @@ import {
 } from '../components/emoji-picker.js?v=202607152130';
 import { isTextToSpeechConfigured, speakTextBySettings } from '../services/speech-tools-service.js';
 import { dayKey, formatClockTime, formatDayLabel, showToast } from '../services/channels-ux.js';
-import { buildDmFileTechBlock, buildDmReplyTechBlock, parseDmTechBlocks, sanitizeUserDmTextForSend } from '../services/dm-tech-blocks.js';
+import { createDmContacts } from '../components/dm-contact.js';
+import { buildDmContactTechBlock, buildDmFileTechBlock, buildDmReplyTechBlock, parseDmTechBlocks, sanitizeUserDmTextForSend } from '../services/dm-tech-blocks.js';
 import { isDmFileTransferEnabled } from '../services/feature-settings.js';
 import {
-  encryptAndUploadDmFile,
+  DM_R2_FILE_MAX_BYTES,
   DM_MAX_ATTACHMENTS_PER_MESSAGE,
 } from '../services/dm-file-service.js';
 import { createAttachmentCarouselElement } from '../services/attachment-format.js';
 import { createDmFileAttachmentCard, createDmExpiredAttachmentCard, isDmInlineMedia, resolveDmMediaUrl } from '../components/dm-attachments.js';
-import { DM_FILE_RETENTION_MS, isDmFileExpired } from '../services/dm-file-service.js';
+import { DM_FILE_RETENTION_MS, isDmFileExpired, isR2Attachment } from '../services/dm-file-service.js';
 import {
   DM_HISTORY_PAGE_SIZE,
   isDmHistoryFullyLoaded,
@@ -56,6 +59,7 @@ import {
   markDmHistoryFullyLoaded,
   mergeDirectMessagesPage,
   parseBaseKey,
+  dmBubbleSpacing,
   resolveMessageTimeMs,
 } from '../services/dm-history.js';
 import { DM_CHAT_PREFS_EVENT, getDmChatBackground, isDmChatMuted, isDmChatPinned, setDmChatPinned } from '../services/dm-chat-prefs.js';
@@ -69,7 +73,8 @@ import { scrollNodeIntoContainer } from '../services/scroll-utils.js';
 import { loadProfileSnapshot } from '../services/user-profile-params.js';
 import { makeProfileLinksRoute, makeProfileRoute, makeProfileManageRoute } from '../services/shine-routes.js';
 import { openHistoryLayer } from '../router.js';
-import { isDmSendEnter } from '../services/dm-composer-keys.js';
+import { openSheet } from '../components/sheet.js';
+import { handleDmEnter, isDmMobileDevice } from '../services/dm-composer-keys.js';
 
 export const pageMeta = {
   id: 'chat-view',
@@ -419,6 +424,7 @@ function openDeleteChatConfirmModal({ relationType = 'none', signal }) {
 
 function buildForwardedDmText(message = {}) {
   const parsed = parseDmTechBlocks(String(message?.text || ''));
+  if (parsed.contactLogin) return buildDmContactTechBlock(parsed.contactLogin) + parsed.visibleText;
   const attachments = Array.isArray(parsed?.fileAttachments) ? parsed.fileAttachments : [];
   const attachmentBlocks = attachments.map((attachment) => buildDmFileTechBlock(attachment)).join('');
   const visibleText = sanitizeUserDmTextForSend(String(parsed?.displayText || parsed?.visibleText || '').trim());
@@ -616,6 +622,7 @@ async function openForwardMessageDialog({ message, sourceChatId = '', onConfirm 
 function openMessageActionsMenu({
   anchorX = 0,
   anchorY = 0,
+  contactActions = null,
   messageText = '',
   infoText = '',
   canReply = false,
@@ -623,6 +630,7 @@ function openMessageActionsMenu({
   showReadAloud = true,
   canEdit = false,
   canDelete = false,
+  onCancelSend,
   onReply,
   onForward,
   onReadAloud,
@@ -637,11 +645,12 @@ function openMessageActionsMenu({
     <div class="dm-floating-menu-layer" id="chat-message-actions-layer">
       <div class="modal-card stack dm-message-actions-menu dm-message-actions-popover" id="${menuId}">
         ${canReply ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-reply">${menuIconSvg('reply')}<span>${th('screens.chat_view.text_106')}</span></button>` : ''}
-        ${canForward ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-forward">${menuIconSvg('forward')}<span>${th('screens.chat_view.text_107')}</span></button>` : ''}
-        <button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-copy">${menuIconSvg('copy')}<span>${t('dialogs.remaining.pages.chat_view.markup.skopirovat_kak_tekst')}</span></button>
+        ${canForward ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-forward">${menuIconSvg('forward')}<span>${th(contactActions ? 'dm_contact.forward' : 'screens.chat_view.text_107')}</span></button>` : ''}
+        <button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-copy">${menuIconSvg('copy')}<span>${th(contactActions ? 'dm_contact.copy' : 'dialogs.remaining.pages.chat_view.markup.skopirovat_kak_tekst')}</span></button>
         ${showReadAloud ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-read">${menuIconSvg('read')}<span>${th('screens.chat_view.text_108')}</span></button>` : ''}
         ${canEdit ? `<button class="secondary-btn dm-message-action-btn" type="button" id="msg-action-edit">${menuIconSvg('edit')}<span>${th('screens.chat_view.text_109')}</span></button>` : ''}
-        ${canDelete ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--danger" type="button" id="msg-action-delete">${menuIconSvg('delete')}<span>${th('screens.chat_view.text_110')}</span></button>` : ''}
+        ${onCancelSend ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--cancel" type="button" id="msg-action-cancel-send">${menuIconSvg('delete')}<span>${th('screens.chat_view.discard_attempt')}</span></button>` : ''}
+        ${canDelete ? `<button class="secondary-btn dm-message-action-btn dm-message-action-btn--danger" type="button" id="msg-action-delete">${menuIconSvg('delete')}<span>${th(contactActions ? 'dm_contact.delete' : 'screens.chat_view.text_110')}</span></button>` : ''}
         ${String(infoText || '').trim() ? `<div class="meta-muted">${String(infoText || '').trim()}</div>` : ''}
       </div>
     </div>
@@ -650,12 +659,35 @@ function openMessageActionsMenu({
   const menu = root.querySelector(`#${menuId}`);
   if (!menu) return;
 
-  const close = () => {
+  const close = (event) => {
+    if (event?.type === 'scroll' && event.target === menu) return;
     document.removeEventListener('pointerdown', onDocumentPointerDown, true);
     window.removeEventListener('resize', close);
     window.removeEventListener('scroll', close, true);
     root.innerHTML = '';
   };
+
+  if (contactActions) {
+    menu.classList.add('dm-contact-menu');
+    const divider = document.createElement('hr');
+    divider.className = 'dm-contact-menu-divider';
+    menu.prepend(divider);
+  }
+  for (const [icon, key, route] of (contactActions || []).reverse()) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'secondary-btn dm-message-action-btn';
+    if (icon === 'network') {
+      const logo = document.createElement('span');
+      logo.className = 'dm-menu-icon dm-connections-logo';
+      logo.setAttribute('aria-hidden', 'true');
+      logo.style.setProperty('--dm-logo', `url("${SHINE_CONNECTIONS_LOGO_SRC}")`);
+      button.append(logo);
+    } else button.innerHTML = iconHtml(icon, false, 'dm-menu-icon');
+    button.append(t(`dm_contact.${key}`));
+    button.onclick = () => { close(); route(); };
+    menu.prepend(button);
+  }
 
   const onDocumentPointerDown = (event) => {
     if (menu.contains(event.target)) return;
@@ -686,10 +718,8 @@ function openMessageActionsMenu({
 
   root.querySelector('#msg-action-copy')?.addEventListener('click', async () => {
     try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(String(messageText || ''));
-      }
-      showToast(t('screens.chat_view.text_039'), { timeoutMs: 1000 });
+      await navigator.clipboard.writeText(String(messageText || ''));
+      showToast(t(contactActions ? 'dm_contact.copied' : 'screens.chat_view.text_039'), { timeoutMs: 1000 });
     } catch {
       showToast(t('screens.chat_view.text_040'), { kind: 'error', timeoutMs: 1200 });
     } finally {
@@ -715,6 +745,11 @@ function openMessageActionsMenu({
   root.querySelector('#msg-action-edit')?.addEventListener('click', async () => {
     close();
     if (typeof onEdit === 'function') await onEdit();
+  });
+
+  root.querySelector('#msg-action-cancel-send')?.addEventListener('click', async () => {
+    close();
+    await onCancelSend();
   });
 
   root.querySelector('#msg-action-delete')?.addEventListener('click', async () => {
@@ -869,7 +904,8 @@ function buildCallStatusText(callSummary) {
 }
 
 function resolveEffectiveReadState(messages, msg) {
-  if (msg?.from !== 'out') return { isRead: false, readAtMs: 0 };
+  // Прочтение более позднего сообщения ничего не говорит о неподтверждённой попытке.
+  if (msg?.from !== 'out' || msg.tempId) return { isRead: false, readAtMs: 0 };
   const explicitReadAtMs = Number(msg?.readAtMs || 0);
   if (Number.isFinite(explicitReadAtMs) && explicitReadAtMs > 0) {
     return { isRead: true, readAtMs: explicitReadAtMs };
@@ -888,6 +924,7 @@ function resolveEffectiveReadState(messages, msg) {
 
 function resolveDeliveryStatus(messages, msg) {
   if (msg?.from !== 'out') return '';
+  if (msg.outboxId) return msg.deliveryState === 'failed' ? '!' : '…';
   if (resolveEffectiveReadState(messages, msg).isRead) return '✓✓';
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
   if (deliveryState === 'delivered') return '✓';
@@ -905,6 +942,7 @@ const DELIVERY_STATUS_VIEW = {
 };
 
 function resolveDeliveryTone(messages, msg) {
+  if (msg.outboxId) return msg.deliveryState === 'failed' ? 'failed' : 'queued';
   if (resolveEffectiveReadState(messages, msg).isRead) return 'read';
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
   if (deliveryState === 'delivered') return 'delivered';
@@ -914,6 +952,14 @@ function resolveDeliveryTone(messages, msg) {
 
 function resolveDeliveryNote(msg) {
   if (msg?.from !== 'out') return '';
+  if (msg.outboxId) {
+    if (msg.deliveryState === 'waiting') return t('screens.chat_view.outbox_waiting');
+    if (msg.deliveryState === 'uploading') return t('screens.chat_view.upload_progress', { value1: msg.uploadPercent });
+    if (msg.outboxFailure === 'DM_RECIPIENT_KEY') return t('screens.chat_view.outbox_recipient_key');
+    if (msg.outboxFailure === 'DM_SENDER_KEY') return t('screens.chat_view.outbox_sender_key');
+    if (msg.deliveryState === 'sending') return '';
+    return msg.outboxRevision ? t('screens.chat_view.edit_unconfirmed') : t('screens.chat_view.unconfirmed');
+  }
   const deliveryState = String(msg?.deliveryState || '').trim().toLowerCase();
   if (deliveryState === 'failed') return t('screens.chat_view.text_066');
   return '';
@@ -1045,7 +1091,9 @@ function renderLog(
   list,
   chatId,
   {
+    dmContacts,
     onOpenActions,
+    onRetry,
     navigate,
     markAsRead = true,
     scrollMode = 'latest',
@@ -1059,6 +1107,7 @@ function renderLog(
   let unreadSeparatorInserted = false;
   const separatorMessageKey = String(unreadSeparatorMessageKey || '').trim();
   let lastDayKey = '';
+  let previousBubble = null;
   messages.forEach((msg) => {
     const msgTimeMs = resolveMessageTimeMs(msg);
     const msgDayKey = dayKey(msgTimeMs);
@@ -1071,6 +1120,7 @@ function renderLog(
       dayLabel.textContent = formatDayLabel(msgTimeMs);
       daySep.append(dayLabel);
       list.append(daySep);
+      previousBubble = null;
     }
     const isUnreadBoundary = showUnreadSeparator
       && !unreadSeparatorInserted
@@ -1084,6 +1134,7 @@ function renderLog(
       sep.append(label);
       list.append(sep);
       unreadSeparatorInserted = true;
+      previousBubble = null;
     }
 
     const bubble = document.createElement('div');
@@ -1097,7 +1148,15 @@ function renderLog(
     const autoKind = parsedText.callSummary ? 'call-tech' : (dmAttachments.length ? 'file-tech' : '');
     const bubbleKind = String(msg?.kind || autoKind || '').trim();
     bubble.className = `bubble ${msg.from}${bubbleKind ? ` ${bubbleKind}` : ''}`;
-    const emojiOnly = !parsedText.callSummary && !dmAttachments.length && !parsedText.replyRef && isTwemojiOnlyMessage(parsedText.displayText || '');
+    const currentBubble = msgTimeMs > 0 && ['in', 'out'].includes(msg.from)
+      && !parsedText.callSummary && !['system', 'call-tech'].includes(bubbleKind)
+      ? { from: msg.from, timeMs: msgTimeMs, node: bubble } : null;
+    const spacing = dmBubbleSpacing(previousBubble, currentBubble);
+    if (spacing !== 'normal') bubble.dataset.spacing = spacing;
+    if (spacing === 'joined') previousBubble.node.classList.add('has-next-in-series');
+    previousBubble = currentBubble;
+
+    const emojiOnly = !parsedText.contactLogin && !parsedText.callSummary && !dmAttachments.length && !parsedText.replyRef && isTwemojiOnlyMessage(parsedText.displayText || '');
     if (emojiOnly) {
       bubble.classList.add('bubble--emoji-only');
     }
@@ -1142,6 +1201,20 @@ function renderLog(
       bubble.append(callCard);
     }
 
+    if (msg.outboxId && msg.draftFiles?.length) {
+      const media = msg.draftFiles.filter(isDmInlineMedia);
+      if (media.length) {
+        bubble.classList.add('bubble--media');
+        bubble.append(createAttachmentCarouselElement(media, { resolveUrl: resolveDraftMedia }));
+      }
+      for (const file of msg.draftFiles) {
+        if (media.includes(file) || parsedText.displayText === '📎 ' + file.name) continue;
+        const label = document.createElement('div');
+        label.className = 'bubble-text';
+        label.textContent = '📎 ' + file.name;
+        bubble.append(label);
+      }
+    }
     if (dmAttachments.length) {
       const attachmentsWrap = document.createElement('div');
       attachmentsWrap.className = 'dm-attachment-stack';
@@ -1162,10 +1235,16 @@ function renderLog(
         );
       }
       bubble.append(attachmentsWrap);
-      // Вложения DM v3 живут 14 дней: показываем остаток, пока срок не вышел.
+      if (!parsedText.callSummary && parsedText.displayText) {
+        const caption = document.createElement('div');
+        caption.className = 'bubble-text bubble-text--attachment-caption';
+        renderMessageText(caption, parsedText.displayText, navigate);
+        bubble.append(caption);
+      }
+      // Вложения DM в R2 живут 14 дней: показываем остаток, пока срок не вышел.
       // Истёкшие и так отрисованы карточкой «файл больше недоступен».
       const expiresAt = dmAttachments
-        .filter((item) => Number(item?.version || 1) >= 3)
+        .filter(isR2Attachment)
         .map((item) => Number(item.uploadedAtMs || item.messageTimestampMs || 0))
         .filter((uploadedAt) => uploadedAt > 0)
         .map((uploadedAt) => uploadedAt + DM_FILE_RETENTION_MS);
@@ -1183,7 +1262,7 @@ function renderLog(
 
     const textNode = document.createElement('div');
     textNode.className = 'bubble-text';
-    renderMessageText(textNode, parsedText.displayText || '', navigate);
+    renderMessageText(textNode, parsedText.contactLogin ? parsedText.visibleText : parsedText.displayText || '', navigate);
     if (parsedText.replyRef) {
       const replyTarget = findMessageByBaseKey(messages, parsedText.replyRef.baseKey);
       if (replyTarget) {
@@ -1210,7 +1289,8 @@ function renderLog(
       }
     }
     if (!parsedText.callSummary && !dmAttachments.length) {
-      bubble.append(textNode);
+      if (parsedText.contactLogin) bubble.append(dmContacts.card(parsedText.contactLogin));
+      if (!parsedText.contactLogin || parsedText.visibleText) bubble.append(textNode);
     }
 
     const metaNode = document.createElement('div');
@@ -1241,7 +1321,19 @@ function renderLog(
       const deliveryNoteNode = document.createElement('div');
       deliveryNoteNode.className = `bubble-delivery-note${String(msg?.deliveryState || '') === 'failed' ? ' bubble-delivery-note--failed' : ''}`;
       deliveryNoteNode.textContent = deliveryNote;
+      if (msg.deliveryState === 'uploading') deliveryNoteNode.dataset.uploadId = msg.outboxId;
       bubble.append(deliveryNoteNode);
+    }
+    if (msg.outboxId && msg.deliveryState === 'failed') {
+      const retry = document.createElement('button');
+      retry.type = 'button';
+      retry.className = 'secondary-btn';
+      retry.textContent = t('screens.chat_view.text_033');
+      retry.addEventListener('click', event => {
+        event.stopPropagation();
+        onRetry(msg);
+      });
+      bubble.append(retry);
     }
 
     const editedAtMs = resolveMessageEditedTimeMs(msg);
@@ -1330,7 +1422,8 @@ export function render({ navigate, route, chrome }) {
   let search = null; // открытый поиск: { input, counter, upBtn, downBtn, hits: [messageKey], index, layer }
   const renderChatLog = ({ scrollMode = 'latest', markAsRead = true } = {}) => {
     renderLog(log, chatId, {
-      onOpenActions: handleOpenActions,
+      dmContacts, onOpenActions: handleOpenActions,
+      onRetry: retryTextMessage,
       navigate,
       markAsRead,
       // Пока открыт поиск, новое сообщение не должно уводить ленту от найденного.
@@ -1362,6 +1455,10 @@ export function render({ navigate, route, chrome }) {
   let callStartPending = false;
   const handleStartCall = async (mode = 'audio') => {
     if (disposed || callStartPending) return;
+    if (!authService.ws.isSessionReady()) {
+      showToast(t('storage.online'), { kind: 'error' });
+      return;
+    }
     callStartPending = true;
     try {
       const confirmed = !getShowCallWarning() || await confirmDialog({
@@ -1375,6 +1472,7 @@ export function render({ navigate, route, chrome }) {
         signal: callDialogLifetime.signal,
       });
       if (!confirmed || disposed) return;
+      if (!authService.ws.isSessionReady()) throw new Error(t('storage.online'));
       await startOutgoingCall(chatId, { mode });
       if (disposed) return;
       renderChatLog({ scrollMode: 'latest', markAsRead: false });
@@ -1451,6 +1549,7 @@ export function render({ navigate, route, chrome }) {
 
   const log = document.createElement('div');
   log.className = 'messages-log dm-messages-log';
+  const dmContacts = createDmContacts(authService, state.session.login, log);
 
   // Шапка пересоздаётся при выходе из поиска: chrome.setTopbar убирает прежнюю вместе с её меню.
   let chatHeaderParts = null;
@@ -1566,7 +1665,10 @@ export function render({ navigate, route, chrome }) {
   };
 
   const toggleChatPinned = (pinned) => {
-    setDmChatPinned(chatId, pinned);
+    if (!setDmChatPinned(chatId, pinned)) {
+      showToast(t('screens.dm_mute_menu.pin_limit'));
+      return;
+    }
     showToast(pinned ? t('screens.chat_view.text_067') : t('screens.chat_view.text_068'), { timeoutMs: 1400 });
   };
 
@@ -1788,7 +1890,6 @@ export function render({ navigate, route, chrome }) {
   chrome?.setTopbar(buildChatHeader());
 
 
-  const fileTransferEnabledAtRender = isDmFileTransferEnabled();
   const form = document.createElement('form');
   form.className = 'chat-input dm-chat-input';
   form.translate = false;
@@ -1800,12 +1901,8 @@ export function render({ navigate, route, chrome }) {
     <div class="emoji-picker-slot" id="chat-emoji-picker-slot" hidden></div>
     <!-- Выбранные файлы ждут здесь: можно убрать лишний и дописать подпись, отправка – одним сообщением. -->
     <div class="dm-file-queue" id="chat-file-queue" hidden></div>
-    <!-- Капсула как строка ответа в обсуждениях. В покое – один ряд: фото · текст · смайлик · отправка.
-         При вводе текст занимает весь верхний ряд, а все кнопки – нижний (как в терминале Claude). -->
     <div class="dm-composer-bar">
-      <button class="dm-bar-icon dm-media-btn" type="button" id="chat-media-toggle" aria-label="${th('screens.chat_view.text_113')}" title="${th('screens.chat_view.text_114')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('image')}</button>
-      <button class="dm-bar-icon dm-camera-btn" type="button" id="chat-camera-toggle" aria-label="${th('screens.chat_view.text_115')}" title="${th('screens.chat_view.text_116')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('camera')}</button>
-      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('screens.chat_view.text_117')}" title="${th('screens.chat_view.text_118')}"${fileTransferEnabledAtRender ? '' : ' hidden'}>${iconHtml('clip')}</button>
+      <button class="dm-bar-icon dm-file-btn" type="button" id="chat-file-toggle" aria-label="${th('dialogs.modals.dm_attachments.title')}" title="${th('dialogs.modals.dm_attachments.title')}">${iconHtml('clip')}</button>
       <div class="dm-field">
         <textarea class="input dm-input" name="message" rows="1" placeholder="${th('screens.chat_view.text_120')}" maxlength="12000" enterkeyhint="enter"></textarea>
       </div>
@@ -1814,7 +1911,8 @@ export function render({ navigate, route, chrome }) {
     </div>
     <input id="chat-file-input" type="file" multiple hidden />
     <input id="chat-media-input" type="file" accept="image/*,video/*" multiple hidden />
-    <input id="chat-camera-input" type="file" accept="image/*,video/*" capture="environment" hidden />
+    <input id="chat-photo-input" type="file" accept="image/*" capture="environment" hidden />
+    <input id="chat-video-input" type="file" accept="video/*" capture="environment" hidden />
   `;
 
   const input = form.elements.message;
@@ -1833,17 +1931,14 @@ export function render({ navigate, route, chrome }) {
   form.prepend(sharedBanner);
   const emojiSlot = form.querySelector('#chat-emoji-picker-slot');
   const emojiToggle = form.querySelector('#chat-emoji-toggle');
+  const sendBtn = form.querySelector('.dm-send-btn');
   const fileToggle = form.querySelector('#chat-file-toggle');
   const fileInput = form.querySelector('#chat-file-input');
   const fileQueue = form.querySelector('#chat-file-queue');
-  // Три входа для вложений: галерея (фото/видео), камера и любой файл – дальше путь один.
-  const attachSources = [
-    [fileToggle, fileInput],
-    [form.querySelector('#chat-media-toggle'), form.querySelector('#chat-media-input')],
-    [form.querySelector('#chat-camera-toggle'), form.querySelector('#chat-camera-input')],
-  ];
-  const attachButtons = attachSources.map(([button]) => button).filter(Boolean);
-  const sendBtn = form.querySelector('.dm-send-btn');
+  const mobile = isDmMobileDevice();
+  const mediaInput = form.querySelector('#chat-media-input');
+  const photoInput = form.querySelector('#chat-photo-input');
+  const videoInput = form.querySelector('#chat-video-input');
   const fileTransferEnabled = isDmFileTransferEnabled();
   const editBanner = form.querySelector('#chat-edit-banner');
   const editBannerText = form.querySelector('#chat-edit-banner-text');
@@ -1855,7 +1950,6 @@ export function render({ navigate, route, chrome }) {
   let emojiSelection = null;
   let emojiLongPressTimer = null;
   let emojiLongPressTriggered = false;
-  let fileActionVisible = false;
   // Создаётся ниже, когда готовы обработчики страницы; до этого кнопка — обычный микрофон.
   let voice = null;
   let suppressVoiceClick = false;
@@ -1878,24 +1972,6 @@ export function render({ navigate, route, chrome }) {
     }, 300);
   };
 
-  // В покое (поле пустое и не в фокусе) капсула в один ряд. Нажали в поле – текст сразу получает
-  // весь верхний ряд, кнопки уходят в нижний. Раскладка меняется по нажатию, а не посреди набора текста.
-  let composerPressing = false;
-  const syncComposerLayout = () => {
-    if (!input) return;
-    const expanded = !voice?.isRecording() && (inputFocused || composerPressing || emojiPickerOpen
-      || Boolean(activeEdit) || Boolean(String(input.value || '').trim()));
-    if (expanded === form.classList.contains('dm-chat-input--expanded')) return;
-    form.classList.toggle('dm-chat-input--expanded', expanded);
-    autoResizeComposer(input);
-  };
-  // Нажатие на кнопку в капсуле снимает фокус с поля; без этой задержки капсула схлопнулась бы
-  // прямо под пальцем, и нажатие пришлось бы на другую кнопку.
-  form.addEventListener('pointerdown', () => { composerPressing = true; });
-  const releaseComposerPress = () => window.setTimeout(() => { composerPressing = false; syncComposerLayout(); }, 350);
-  form.addEventListener('pointerup', releaseComposerPress);
-  form.addEventListener('pointercancel', releaseComposerPress);
-
   const rememberEmojiSelection = () => {
     if (!input) return;
     const valueLength = String(input.value || '').length;
@@ -1910,7 +1986,6 @@ export function render({ navigate, route, chrome }) {
     stopAllTwemojiAnimations();
     emojiSlot.hidden = true;
     emojiToggle?.setAttribute('aria-expanded', 'false');
-    syncComposerLayout();
   };
 
   const clearEmojiLongPress = () => {
@@ -1919,14 +1994,6 @@ export function render({ navigate, route, chrome }) {
       emojiLongPressTimer = null;
     }
   };
-
-  // Кнопка вложения всегда в строке ввода; прячется только на время записи голосового.
-  const setFileActionVisible = (visible) => {
-    fileActionVisible = Boolean(visible && fileTransferEnabled);
-    attachButtons.forEach((button) => { button.hidden = !fileTransferEnabled; });
-    syncComposerLayout();
-  };
-
 
   const sendIconMarkup = (mode) => {
     if (mode === 'send' || mode === 'voice-send') {
@@ -1970,7 +2037,7 @@ export function render({ navigate, route, chrome }) {
     form.classList.toggle('dm-chat-input--recording', recording);
     if (input) input.hidden = recording;
     if (emojiToggle) emojiToggle.hidden = recording;
-    attachButtons.forEach((button) => { button.hidden = recording || !fileTransferEnabled; });
+    fileToggle.hidden = recording || (!fileTransferEnabled && Boolean(activeEdit));
   };
 
   // Микрофон, жесты, панель записи и эффект удаления принадлежат dm-voice-recorder.
@@ -1994,22 +2061,11 @@ export function render({ navigate, route, chrome }) {
       if (disposed) return;
       if (voiceState === 'starting') {
         closeEmojiPicker();
-        setFileActionVisible(false);
       }
       updateSendButtonMode();
-      syncComposerLayout();
     },
     onRecorded: async ({ file, durationMs, waveform }) => {
-      const attachment = await encryptAndUploadDmFile({
-        file,
-        login: state.session.login,
-        sessionId: state.session.sessionId,
-        wsUrl: authService.serverUrl,
-        kind: 'voice',
-        durationMs,
-      });
-      // Без тоста «отправлено»: появившийся пузырь в ленте и есть подтверждение.
-      await sendFileAttachmentMessage([{ ...attachment, waveform }]);
+      await queueAttachments([file], '', { durationMs, waveform });
     },
     onError: ({ kind, error }) => {
       if (disposed) return;
@@ -2020,6 +2076,8 @@ export function render({ navigate, route, chrome }) {
         showToast(mediaReason ? t('screens.chat_view.text_091', { value1: mediaReason }) : actionErrorText(t('screens.chat_view.text_053'), error), { kind: 'error' });
       } else if (kind === 'recorder') {
         showToast(actionErrorText(t('screens.chat_view.text_050'), error), { kind: 'error' });
+      } else if (kind === 'interrupted') {
+        showToast(t('screens.chat_view.voice.interrupted'), { kind: 'error', timeoutMs: 4500 });
       } else if (kind === 'preview') {
         showToast(t('screens.chat_view.voice.preview_error'), { kind: 'error' });
       } else {
@@ -2049,7 +2107,6 @@ export function render({ navigate, route, chrome }) {
       }
     }
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   };
 
@@ -2086,12 +2143,12 @@ export function render({ navigate, route, chrome }) {
   const cancelEditMode = ({ restoreDraft = true } = {}) => {
     if (!activeEdit) return;
     const draftToRestore = activeEdit.draftBeforeEdit;
+    activeEdit.queued?.release();
     activeEdit = null;
     syncEditBanner();
     if (restoreDraft && input) {
       input.value = draftToRestore || '';
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
@@ -2103,32 +2160,37 @@ export function render({ navigate, route, chrome }) {
     syncEditBanner();
     if (restoreDraft && input) {
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
   };
 
   const startEditMode = (msg) => {
-    if (shared) return;
+    if (shared || (msg?.outboxId && (queuedFiles.length || activeEdit?.outboxId === msg.outboxId))) return;
     const base = parseBaseKey(msg?.baseKey);
-    if (!base || msg?.from !== 'out') return;
+    if ((!base && !msg?.outboxEditable) || msg?.from !== 'out') return;
+    const queued = msg.outboxId ? beginQueuedDmEdit(msg.outboxId) : null;
+    if (msg.outboxId && !queued) {
+      showToast(t('screens.chat_view.outbox_changed'), { kind: 'error' });
+      return;
+    }
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
     const currentDraft = String(input?.value || '');
+    activeEdit?.queued?.release();
     activeReply = null;
     activeEdit = {
+      queued, outboxId: msg.outboxId,
       messageKey: String(msg?.messageKey || ''),
       originalText: String(parsed?.displayText || ''),
-      prefixText: String(parsed?.prefixText || ''),
+      prefixText: msg.outboxCaption ? '' : String(parsed?.prefixText || ''),
       draftBeforeEdit: activeEdit ? String(activeEdit.draftBeforeEdit || '') : currentDraft,
-      timeMs: base.timeMs,
-      nonce: base.nonce,
+      timeMs: base?.timeMs,
+      nonce: base?.nonce,
     };
     syncEditBanner();
     if (input) {
       input.value = String(parsed?.visibleText || '');
       autoResizeComposer(input);
-      syncComposerLayout();
       focusInputToEnd();
     }
     updateSendButtonMode();
@@ -2139,6 +2201,7 @@ export function render({ navigate, route, chrome }) {
     const base = parseBaseKey(msg?.baseKey);
     if (!base) return;
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
+    if (activeEdit?.queued) cancelEditMode();
     activeEdit = null;
     activeReply = {
       baseKey: String(msg?.baseKey || ''),
@@ -2150,43 +2213,6 @@ export function render({ navigate, route, chrome }) {
     focusInputToEnd();
   };
 
-  const applyLocalRevision = async ({
-    localOutgoingBlobB64,
-    fallbackMessageKey = '',
-    fallbackBaseKey = '',
-    deliveryState = '',
-  }) => {
-    if (!localOutgoingBlobB64) return;
-    try {
-      const parsed = authService.parseSignedMessageBlob(localOutgoingBlobB64);
-      let text = '';
-      if (Number(parsed?.messageType || 0) === 1 || Number(parsed?.messageType || 0) === 2) {
-        const decrypted = await authService.decryptSignedMessageContent({
-          parsed,
-          login: state.session.login,
-          storagePwd: state.session.storagePwdInMemory,
-        });
-        text = String(decrypted?.text || '');
-      }
-      addSignedMessageToChat({
-        chatId,
-        messageKey: fallbackMessageKey || parsed?.messageKey || '',
-        baseKey: fallbackBaseKey || parsed?.baseKey || '',
-        from: 'out',
-        text,
-        messageType: Number(parsed?.messageType || 2),
-        unread: false,
-        rawBlobB64: localOutgoingBlobB64,
-        revisionTimeMs: Number(parsed?.revisionTimeMs || 0),
-        deliveryState,
-        deleted: Boolean(parsed?.deleted),
-      });
-      return true;
-    } catch {
-      // ignore local parse failure; server backlog/realtime will reconcile later
-      return false;
-    }
-  };
 
   const notifyUnreadStateUpdated = () => {
     window.dispatchEvent(new CustomEvent('shine-unread-state-updated', {
@@ -2197,7 +2223,7 @@ export function render({ navigate, route, chrome }) {
   const sendDeleteRevision = async (msg) => {
     const base = parseBaseKey(msg?.baseKey);
     if (!base) return;
-    const result = await authService.deleteDirectMessage({
+    await authService.deleteDirectMessage({
       login: state.session.login,
       toLogin: chatId,
       storagePwd: state.session.storagePwdInMemory,
@@ -2206,229 +2232,94 @@ export function render({ navigate, route, chrome }) {
       revisionTimeMs: Date.now(),
       deleteByRecipient: msg?.from === 'in',
     });
-    addSignedMessageToChat({
-      chatId,
-      messageKey: String(msg?.messageKey || ''),
-      baseKey: String(msg?.baseKey || ''),
-      deleted: true,
-    });
+    deleteSignedMessageByBaseKey(chatId, msg.baseKey);
     if (activeEdit?.messageKey && activeEdit.messageKey === String(msg?.messageKey || '')) {
       cancelEditMode({ restoreDraft: true });
     }
     renderChatLog({ scrollMode: 'latest', markAsRead: false });
   };
 
-  const sendTextMessage = async (rawText) => {
-    const safeText = sanitizeUserDmTextForSend(String(rawText || ''));
-    const text = safeText.trim();
-    if (!text) return;
-    const editing = activeEdit;
-    const replying = !editing ? activeReply : null;
-    const finalText = editing
-      ? `${String(editing?.prefixText || '')}${text}`
-      : `${replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : ''}${text}`;
+  async function dismissTextMessage(row) {
+    if (disposed || !await changeQueuedDm(row.outboxId, false)) return;
+    if (!disposed && activeEdit?.outboxId === row.outboxId) cancelEditMode();
+  }
 
-    // A new outgoing message immediately ends the visual "Новые сообщения" section.
-    // Do this before awaiting the server: the divider is a UI-session marker, not a
-    // delivery/read receipt indicator. Editing an existing message does not clear it.
-    if (!editing) {
-      hideUnreadSeparator({ rerender: false });
-    }
+  function retryTextMessage(row) {
+    if (!disposed) void changeQueuedDm(row.outboxId, true);
+  }
 
-    const tempId = editing ? '' : addOutgoingPendingMessage(chatId, text);
+  function onQueued(replying) {
+    if (disposed) return;
+    if (replying && activeReply === replying) cancelReplyMode({ restoreDraft: false });
+    hideUnreadSeparator({ rerender: false });
     renderChatLog({ scrollMode: 'latest', markAsRead: false });
     scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
+  }
 
+  let savingText = null;
+  const sendTextMessage = async (rawText) => {
+    const text = sanitizeUserDmTextForSend(String(rawText || '')).trim();
+    if (!text || savingText === text) return;
+    const editing = activeEdit;
+    const replying = !editing ? activeReply : null;
+    const prefix = editing ? editing.prefixText : (replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '');
+    const finalText = prefix + text;
+    const count = dmTextOverflow(finalText);
+    if (count) {
+      showToast(t('screens.chat_view.too_long', { count }), { kind: 'error', timeoutMs: 4500 });
+      return;
+    }
+    const original = input.value;
+    const shareItem = shared;
+    savingText = text;
     try {
-      let result;
-      if (editing) {
-        result = await authService.sendDirectMessageRevision({
-          login: state.session.login,
-          toLogin: chatId,
-          text: finalText,
-          storagePwd: state.session.storagePwdInMemory,
-          timeMs: editing.timeMs,
-          nonce: editing.nonce,
-          revisionTimeMs: Date.now(),
-        });
-      } else {
-        result = await authService.sendDirectMessage({
-          login: state.session.login,
-          toLogin: chatId,
-          text: finalText,
-          storagePwd: state.session.storagePwdInMemory,
-        });
-        if (shared && shareForChat(chatId) === shared) completeSharedDraft();
-        markOutgoingSent(tempId, {
-          messageKey: result?.outgoingKey || '',
-          baseKey: result?.baseKey || result?.localBaseKey || '',
-          deliveryState: result?.deliveryState || 'accepted',
-        });
-      }
-
-      const localRevisionApplied = await applyLocalRevision({
-        localOutgoingBlobB64: result?.localOutgoingBlobB64 || '',
-        fallbackMessageKey: result?.outgoingKey || '',
-        fallbackBaseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      if (editing) {
-        cancelEditMode({ restoreDraft: true });
-      } else if (replying) {
-        cancelReplyMode({ restoreDraft: false });
-      }
-
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      if (localRevisionApplied) {
-        notifyUnreadStateUpdated();
-      }
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      window.requestAnimationFrame(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }));
-      window.setTimeout(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }), 220);
-      if (input) {
-        try {
-          input.focus({ preventScroll: true });
-        } catch {
-          input.focus();
+      if (editing?.queued) {
+        if (!await editing.queued.save(finalText)) {
+          if (!disposed) showToast(t('screens.chat_view.outbox_changed'), { kind: 'error' });
+          return;
         }
+      } else {
+        await enqueueDm({
+          chatId, finalText,
+          revision: editing && { timeMs: editing.timeMs, nonce: editing.nonce, revisionTimeMs: Date.now() },
+        });
       }
-      addAppLogEntry({
-        level: 'info',
-        source: 'outgoing-dm',
-        message: editing ? t('screens.chat_view.text_094', { value1: chatId }) : t('screens.chat_view.text_095', { value1: chatId }),
-        details: {
-          toLogin: chatId,
-          messageId: result?.outgoingKey || '',
-          deliveredWsSessions: Number(result?.deliveredWsSessions || 0),
-          deliveredWebPushSessions: Number(result?.deliveredWebPushSessions || 0),
-          replyToBaseKey: replying?.baseKey || '',
-        },
-      });
-    } catch (e) {
-      // Текст возвращается в поле ввода, «часики» из ленты убираются; «Повторить» отправляет его снова.
-      removeOutgoingPending(tempId);
-      if (input) {
-        input.value = text;
+      if (disposed) return;
+      if (shareItem && shareForChat(chatId) === shareItem) completeSharedDraft();
+      else if (activeEdit === editing && input.value === original) {
+        input.value = '';
+        if (editing) cancelEditMode({ restoreDraft: true });
         autoResizeComposer(input);
-        syncComposerLayout();
         updateSendButtonMode();
         focusInputToEnd();
       }
-      showToast(actionErrorText(activeEdit ? t('screens.chat_view.text_070') : t('screens.chat_view.text_071'), e), {
-        kind: 'error',
-        action: { label: t('screens.chat_view.text_033'), onClick: () => { if (!disposed && !isShareSending()) form.requestSubmit(); } },
-      });
-      addAppLogEntry({
-        level: 'warn',
-        source: 'outgoing-dm',
-        message: activeEdit ? t('screens.chat_view.text_072') : t('screens.chat_view.text_073'),
-        details: {
-          toLogin: chatId,
-          error: e?.message || 'unknown',
-        },
-      });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
+      onQueued(replying);
+    } catch {
+      if (!disposed) showToast(t('screens.chat_view.outbox_storage'), { kind: 'error', timeoutMs: 5000 });
+    } finally {
+      if (savingText === text) savingText = null;
     }
   };
 
-  const sendFileAttachmentMessage = async (attachmentsInput, caption = '', onAccepted = null) => {
-    const attachments = (Array.isArray(attachmentsInput) ? attachmentsInput : [attachmentsInput]).filter(Boolean);
-    if (!attachments.length) return;
-    if (attachments.length > DM_MAX_ATTACHMENTS_PER_MESSAGE) {
+  async function queueAttachments(files, caption, voice = null) {
+    if (files.length > DM_MAX_ATTACHMENTS_PER_MESSAGE) {
       throw new Error(t('screens.chat_view.text_096', { value1: DM_MAX_ATTACHMENTS_PER_MESSAGE }));
     }
-    const replying = activeEdit ? null : activeReply;
-    const fileBlocks = attachments.map((attachment) => buildDmFileTechBlock(attachment)).join('');
+    if (files.some(file => file.size > DM_R2_FILE_MAX_BYTES)) throw new Error(t('screens.chat_view.too_large_file'));
+    const replying = activeReply;
     const replyBlock = replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '';
-    const onlyVoice = attachments.length === 1 && attachments[0]?.kind === 'voice';
-    const fallbackText = onlyVoice
-      ? t('screens.chat_view.text_074')
-      : (attachments.length === 1
-        ? `📎 ${String(attachments[0]?.name || 'file')}`
-        : t('screens.chat_view.text_097', { value1: attachments.length }));
-    const finalText = `${replyBlock}${fileBlocks}${sanitizeUserDmTextForSend(String(caption || '').trim()) || fallbackText}`;
-
-    hideUnreadSeparator({ rerender: false });
-    const tempId = addOutgoingPendingMessage(chatId, finalText);
-    renderChatLog({ scrollMode: 'latest', markAsRead: false });
-    scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-
+    const fallback = voice ? t('screens.chat_view.text_074') : (files.length === 1
+      ? `📎 ${files[0].name}` : t('screens.chat_view.text_097', { value1: files.length }));
+    const finalText = sanitizeUserDmTextForSend(caption.trim()) || fallback;
+    const count = dmTextOverflow(replyBlock + finalText);
+    if (count) throw new Error(t('screens.chat_view.too_long', { count }));
     try {
-      const result = await authService.sendDirectMessage({
-        login: state.session.login,
-        toLogin: chatId,
-        text: finalText,
-        storagePwd: state.session.storagePwdInMemory,
-      });
-      onAccepted?.();
-      markOutgoingSent(tempId, {
-        messageKey: result?.outgoingKey || '',
-        baseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      const localRevisionApplied = await applyLocalRevision({
-        localOutgoingBlobB64: result?.localOutgoingBlobB64 || '',
-        fallbackMessageKey: result?.outgoingKey || '',
-        fallbackBaseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-
-      if (replying) cancelReplyMode({ restoreDraft: false });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      if (localRevisionApplied) notifyUnreadStateUpdated();
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      window.requestAnimationFrame(() => scrollToLatestMessageSmart(log, { smoothIfNearBottom: true }));
-
-      addAppLogEntry({
-        level: 'info',
-        source: onlyVoice ? 'outgoing-dm-voice' : 'outgoing-dm-file',
-        message: onlyVoice ? t('screens.chat_view.text_098', { value1: chatId }) : t('screens.chat_view.text_099', { value1: chatId }),
-        details: {
-          toLogin: chatId,
-          attachmentCount: attachments.length,
-          fileIds: attachments.map((attachment) => attachment?.id || ''),
-          totalFileSize: attachments.reduce((sum, attachment) => sum + Number(attachment?.size || 0), 0),
-          messageId: result?.outgoingKey || '',
-          replyToBaseKey: replying?.baseKey || '',
-        },
-      });
-    } catch (error) {
-      removeOutgoingPending(tempId);
-      addAppLogEntry({
-        level: 'warn',
-        source: onlyVoice ? 'outgoing-dm-voice' : 'outgoing-dm-file',
-        message: t('screens.chat_view.text_034'),
-        details: {
-          toLogin: chatId,
-          fileIds: attachments.map((attachment) => attachment?.id || ''),
-          error: error?.message || 'unknown',
-        },
-      });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      throw error;
+      await enqueueDm({ chatId, finalText, replyBlock, voice }, files);
+    } catch {
+      throw new Error(t('screens.chat_view.outbox_storage'));
     }
-  };
-
-  // Файлы уже лежат на сервере – повторить можно одно сообщение с ключами, без новой загрузки.
-  const offerAttachmentsRetry = (attachments, error, caption = '') => {
-    showToast(actionErrorText(attachments.length === 1 ? t('screens.chat_view.text_075') : t('screens.chat_view.text_076'), error), {
-      kind: 'error',
-      action: {
-        label: t('screens.chat_view.text_035'),
-        onClick: async () => {
-          if (disposed) return;
-          try {
-            await sendFileAttachmentMessage(attachments, caption);
-            if (!disposed) showToast(attachments.length === 1 ? t('screens.chat_view.text_077') : t('screens.chat_view.text_100', { value1: attachments.length }), { timeoutMs: 1300 });
-          } catch (again) {
-            if (!disposed) offerAttachmentsRetry(attachments, again, caption);
-          }
-        },
-      },
-    });
-  };
+    onQueued(replying);
+  }
 
   function completeSharedDraft() {
     finishShare();
@@ -2436,9 +2327,8 @@ export function render({ navigate, route, chrome }) {
     sharedBanner.hidden = true;
     input.value = '';
     input.readOnly = false;
-    attachButtons.forEach(button => { button.disabled = false; });
+    fileToggle.disabled = false;
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   }
 
@@ -2457,37 +2347,35 @@ export function render({ navigate, route, chrome }) {
     item.text = text;
     setShareSending(true);
     input.readOnly = true;
-    attachButtons.forEach(button => { button.disabled = true; });
+    fileToggle.disabled = true;
     updateSendButtonMode();
     try {
       ensureSameSender();
       if (!item.files.length) {
         await sendTextMessage(text);
       } else {
-        // Retry only the not-yet-uploaded files; keep the draft until the DM is accepted.
-        item.uploaded ||= [];
-        for (let index = item.uploaded.length; index < item.files.length; index += 1) {
-          ensureSameSender();
-          const file = item.files[index];
-          showToast(t('screens.chat_view.text_102', { value1: index + 1, value2: item.files.length, value3: file.name }), { kind: 'info', timeoutMs: 1200 });
-          const attachment = await encryptAndUploadDmFile({ file, login: state.session.login, sessionId: state.session.sessionId, wsUrl: authService.serverUrl });
-          item.uploaded.push(attachment);
-        }
-        ensureSameSender();
-        await sendFileAttachmentMessage(item.uploaded, text, () => { if (shareForChat(chatId) === item) completeSharedDraft(); });
+        await queueAttachments(item.files, text);
+        if (!disposed && shareForChat(chatId) === item) completeSharedDraft();
       }
     } catch (error) {
       showToast(actionErrorText(t('screens.chat_view.text_080'), error), { kind: 'error' });
     } finally {
       setShareSending(false);
       input.readOnly = false;
-      attachButtons.forEach(button => { button.disabled = Boolean(shared); });
+      fileToggle.disabled = Boolean(shared);
       updateSendButtonMode();
     }
   };
 
   // Очередь вложений у поля ввода: файлы копятся, лишний можно убрать, подпись берётся из поля.
+  const previewUrls = new Set();
+  const clearPreviews = () => {
+    previewUrls.forEach(url => URL.revokeObjectURL(url));
+    previewUrls.clear();
+  };
   const renderQueuedFiles = () => {
+    clearPreviews();
+    input.placeholder = t(queuedFiles.length ? 'dialogs.modals.dm_attachments.caption' : 'screens.chat_view.text_120');
     fileQueue.replaceChildren();
     fileQueue.hidden = !queuedFiles.length;
     queuedFiles.forEach((file, index) => {
@@ -2506,14 +2394,34 @@ export function render({ navigate, route, chrome }) {
         queuedFiles.splice(index, 1);
         renderQueuedFiles();
       });
+      if (/^(image|video)\//.test(file.type)) {
+        const thumbnail = document.createElement(file.type.startsWith('video/') ? 'video' : 'img');
+        thumbnail.className = 'dm-file-thumbnail';
+        thumbnail.muted = true;
+        thumbnail.playsInline = true;
+        thumbnail.onerror = () => thumbnail.remove();
+        thumbnail.src = URL.createObjectURL(file);
+        previewUrls.add(thumbnail.src);
+        chip.append(thumbnail);
+      }
       chip.append(name, remove);
       fileQueue.append(chip);
     });
+    if (queuedFiles.length && queuedFiles.length < DM_MAX_ATTACHMENTS_PER_MESSAGE) {
+      const add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'icon-btn';
+      add.textContent = '+';
+      add.disabled = fileSending;
+      add.setAttribute('aria-label', t('dialogs.modals.dm_attachments.title'));
+      add.addEventListener('click', () => fileToggle.click());
+      fileQueue.append(add);
+    }
     updateSendButtonMode();
   };
 
   const queueSelectedFiles = (files) => {
-    if (shared) return;
+    if (disposed || shared || fileSending || voice?.isRecording()) return;
     if (!fileTransferEnabled) {
       showToast(t('screens.chat_view.text_054'), { kind: 'error', timeoutMs: 1800 });
       return;
@@ -2544,62 +2452,27 @@ export function render({ navigate, route, chrome }) {
     const caption = String(input?.value || '').trim();
     fileSending = true;
     renderQueuedFiles();
-    attachButtons.forEach((button) => {
-      button.disabled = true;
-      button.classList.add('is-busy');
-    });
-    if (fileToggle) fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_034'));
-
-    const attachments = [];
-    let uploaded = false;
+    fileToggle.disabled = true;
+    fileToggle.classList.add('is-busy');
+    fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_034'));
     try {
-      for (let index = 0; index < allFiles.length; index += 1) {
-        const file = allFiles[index];
-        showToast(t('screens.chat_view.text_102', { value1: index + 1, value2: allFiles.length, value3: String(file.name || 'file') }), { kind: 'info', timeoutMs: 1200 });
-        const attachment = await encryptAndUploadDmFile({
-          file,
-          login: state.session.login,
-          sessionId: state.session.sessionId,
-          wsUrl: authService.serverUrl,
-          onProgress: ({ processedBytes, totalBytes }) => {
-            if (!fileToggle || !totalBytes) return;
-            const percent = Math.min(100, Math.max(0, Math.round((processedBytes / totalBytes) * 100)));
-            fileToggle.title = `${index + 1}/${allFiles.length} · ${percent}%`;
-          },
-        });
-        attachments.push(attachment);
-      }
-      uploaded = true;
-      await sendFileAttachmentMessage(attachments, caption);
+      await queueAttachments(allFiles, caption);
+      if (disposed) return;
       queuedFiles = [];
-      // Подпись ушла вместе с файлами; если её успели поменять во время загрузки — не трогаем.
-      if (caption && String(input?.value || '').trim() === caption) {
+      if (caption && String(input.value).trim() === caption) {
         input.value = '';
         autoResizeComposer(input);
-        syncComposerLayout();
       }
-      setFileActionVisible(false);
-      showToast(attachments.length === 1 ? t('screens.chat_view.text_078') : t('screens.chat_view.text_103', { value1: attachments.length }), { timeoutMs: 1300 });
     } catch (error) {
-      if (uploaded) {
-        // Файлы уже на сервере: повтор отправит то же сообщение без новой загрузки.
-        queuedFiles = [];
-        offerAttachmentsRetry(attachments, error, caption);
-      } else {
-        // Загрузка не удалась: очередь остаётся, повторить можно той же кнопкой «Отправить».
-        showToast(actionErrorText(allFiles.length === 1 ? t('screens.chat_view.text_079') : t('screens.chat_view.text_080'), error), { kind: 'error' });
-      }
+      if (!disposed) showToast(error.message, { kind: 'error', timeoutMs: 5000 });
     } finally {
       fileSending = false;
-      attachButtons.forEach((button) => {
-        button.disabled = false;
-        button.classList.remove('is-busy');
-      });
-      if (fileToggle) {
-        fileToggle.title = t('screens.chat_view.text_036');
-        fileToggle.setAttribute('aria-label', t('dialogs.modals.chat_view.label_035'));
+      if (!disposed) {
+        fileToggle.disabled = false;
+        fileToggle.classList.remove('is-busy');
+        fileToggle.setAttribute('aria-label', t('dialogs.modals.dm_attachments.title'));
+        renderQueuedFiles();
       }
-      renderQueuedFiles();
     }
   };
 
@@ -2609,61 +2482,40 @@ export function render({ navigate, route, chrome }) {
     const finalText = buildForwardedDmText(msg);
     if (!String(finalText || '').trim()) throw new Error(t('screens.chat_view.text_082'));
 
-    const tempId = addOutgoingPendingMessage(targetChatId, finalText);
-    if (targetChatId === chatId) {
-      hideUnreadSeparator({ rerender: false });
-      renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-    }
-
-    try {
-      const result = await authService.sendDirectMessage({
-        login: state.session.login,
-        toLogin: targetChatId,
-        text: finalText,
-        storagePwd: state.session.storagePwdInMemory,
-      });
-      markOutgoingSent(tempId, {
-        messageKey: result?.outgoingKey || '',
-        baseKey: result?.baseKey || result?.localBaseKey || '',
-        deliveryState: result?.deliveryState || 'accepted',
-      });
-      if (targetChatId === chatId) {
-        renderChatLog({ scrollMode: 'latest', markAsRead: false });
-        scrollToLatestMessageSmart(log, { smoothIfNearBottom: true });
-      }
-      addAppLogEntry({
-        level: 'info',
-        source: 'outgoing-dm-forward',
-        message: t('screens.chat_view.text_104', { value1: targetChatId }),
-        details: {
-          toLogin: targetChatId,
-          sourceChatId: chatId,
-          messageId: result?.outgoingKey || '',
-        },
-      });
-    } catch (error) {
-      // Неотправленное не остаётся в ленте «часиками»; ошибку с причиной покажет окно пересылки.
-      removeOutgoingPending(tempId);
-      if (targetChatId === chatId) renderChatLog({ scrollMode: 'latest', markAsRead: false });
-      throw error;
-    }
+    const count = dmTextOverflow(finalText);
+    if (count) throw new Error(t('screens.chat_view.too_long', { count }));
+    await enqueueDm({ chatId: targetChatId, finalText });
+    if (targetChatId === chatId) onQueued(null);
   };
 
   const handleOpenActions = (msg, event) => {
     const parsed = parseDmTechBlocks(String(msg?.text || ''));
     const readState = resolveEffectiveReadState(getChatMessages(chatId), msg);
+    const login = parsed.contactLogin;
+    const contactActions = login ? [
+      ['profile', 'profile', () => navigate(makeProfileRoute(login))],
+      ['network', 'links', () => navigate(makeProfileLinksRoute(login))],
+    ] : null;
+    if (login && login.toLowerCase() !== state.session.login.toLowerCase()) {
+      contactActions.push(
+        ['message', 'chat', () => navigate('chat/' + encodeURIComponent(login))],
+        ['plus', dmContacts.linked(login) ? 'manage' : 'add', () => navigate(makeProfileManageRoute(login))],
+      );
+    }
     openMessageActionsMenu({
+      contactActions,
       anchorX: Number(event?.clientX || 0),
       anchorY: Number(event?.clientY || 0),
-      messageText: parsed?.displayText || msg?.text || '',
+      messageText: login || parsed?.displayText || msg?.text || '',
       infoText: (msg?.from === 'out' && readState.readAtMs > 0)
         ? t('screens.chat_view.text_105', { value1: formatMessageTime(readState.readAtMs) })
         : '',
-      canReply: true,
+      canReply: !msg.outboxId,
       canForward: true,
-      showReadAloud: isTextToSpeechReady,
-      canEdit: msg?.from === 'out' && Number(msg?.messageType || 0) === 2 && !parsed?.callSummary && !(parsed?.fileAttachments?.length || parsed?.fileAttachment),
+      showReadAloud: !login && isTextToSpeechReady,
+      onCancelSend: msg.outboxId && !msg.outboxKey && msg.deliveryState !== 'sending'
+        ? () => dismissTextMessage(msg) : null,
+      canEdit: msg.outboxId ? msg.outboxEditable : msg?.from === 'out' && Number(msg?.messageType || 0) === 2 && !parsed?.callSummary && !(parsed?.fileAttachments?.length || parsed?.fileAttachment),
       canDelete: (
         (msg?.from === 'out' && Number(msg?.messageType || 0) === 2)
         || (msg?.from === 'in' && Number(msg?.messageType || 0) === 1)
@@ -2788,17 +2640,15 @@ export function render({ navigate, route, chrome }) {
   });
 
   if (shared) {
-    attachButtons.forEach(button => { button.disabled = true; });
+    fileToggle.disabled = true;
     input.readOnly = isShareSending();
   }
   autoResizeComposer(input);
-  syncComposerLayout();
   updateSendButtonMode();
   input?.addEventListener('input', () => {
     if (shared) shared.text = input.value;
     rememberEmojiSelection();
     autoResizeComposer(input);
-    syncComposerLayout();
     updateSendButtonMode();
   });
   input?.addEventListener('select', rememberEmojiSelection);
@@ -2807,14 +2657,12 @@ export function render({ navigate, route, chrome }) {
   input?.addEventListener('focus', () => {
     rememberEmojiSelection();
     inputFocused = true;
-    syncComposerLayout();
     window.requestAnimationFrame(() => {
       if (inputFocused) scrollToLatestMessage(log);
     });
   });
   input?.addEventListener('blur', () => {
     inputFocused = false;
-    window.setTimeout(syncComposerLayout, 0);
   });
   emojiToggle?.setAttribute('aria-expanded', 'false');
   emojiToggle?.addEventListener('pointerdown', (event) => {
@@ -2839,31 +2687,151 @@ export function render({ navigate, route, chrome }) {
       event.preventDefault();
       return;
     }
-    setFileActionVisible(false);
     emojiPickerOpen = !emojiPickerOpen;
     emojiSlot.hidden = !emojiPickerOpen;
     emojiToggle.setAttribute('aria-expanded', String(emojiPickerOpen));
-    syncComposerLayout();
     // Либо клавиатура, либо пикер. На тач-устройствах при
     // открытии пикера прячем клавиатуру, чтобы поле ввода оставалось видно.
     if (emojiPickerOpen && !isFinePointer) input?.blur();
   });
-  attachSources.forEach(([button, picker]) => {
-    button?.addEventListener('click', () => {
-      if (!fileTransferEnabled || button.disabled) return;
-      picker?.click();
+  let attachmentSheet = null;
+  const openAttachments = () => {
+    if (disposed || fileToggle.disabled || fileToggle.hidden || attachmentSheet) return;
+    if (!mobile && (queuedFiles.length || activeEdit) && fileTransferEnabled) {
+      fileInput.click();
+      return;
+    }
+    input.blur();
+    closeEmojiPicker();
+    let stream;
+    const stopCamera = () => stream?.getTracks().forEach(track => track.stop());
+    const sheet = openSheet({
+      title: t('dialogs.modals.dm_attachments.title'),
+      onClose: () => {
+        stopCamera();
+        attachmentSheet = null;
+      },
     });
-    picker?.addEventListener('change', () => {
+    attachmentSheet = sheet;
+    const actions = document.createElement('div');
+    actions.className = 'dm-attachment-actions';
+    sheet.body.append(actions);
+    const action = (icon, label, handler) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'ui-button';
+      if (icon) button.innerHTML = iconHtml(icon);
+      button.append(document.createTextNode(label));
+      button.addEventListener('click', handler);
+      actions.append(button);
+      return button;
+    };
+    const pick = picker => () => {
+      sheet.close();
+      picker.click();
+    };
+    const camera = async () => {
+      actions.replaceChildren();
+      const preview = document.createElement('video');
+      preview.className = 'dm-camera-preview';
+      preview.muted = true;
+      preview.playsInline = true;
+      sheet.body.prepend(preview);
+      let useSystemCamera = false;
+      const fallback = () => {
+        if (attachmentSheet !== sheet) return;
+        stopCamera();
+        const message = document.createElement('p');
+        message.textContent = t('dialogs.modals.dm_attachments.unavailable');
+        preview.replaceWith(message);
+        capture.disabled = false;
+        useSystemCamera = true;
+      };
+      const capture = action(null, t('dialogs.modals.dm_attachments.photo'), () => {
+        if (useSystemCamera) return pick(photoInput)();
+        capture.disabled = true;
+        const canvas = document.createElement('canvas');
+        canvas.width = preview.videoWidth;
+        canvas.height = preview.videoHeight;
+        canvas.getContext('2d').drawImage(preview, 0, 0);
+        canvas.toBlob(blob => {
+          if (attachmentSheet !== sheet) return;
+          if (!blob) return fallback();
+          sheet.close();
+          queueSelectedFiles([new File([blob], `IMG_${Date.now()}.jpg`, { type: blob.type })]);
+        }, 'image/jpeg', 0.94);
+      });
+      capture.disabled = true;
+      action(null, t('dialogs.modals.dm_attachments.video'), pick(videoInput));
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment', width: { ideal: 1920 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        if (attachmentSheet !== sheet) return stopCamera();
+        preview.srcObject = stream;
+        await preview.play();
+        if (attachmentSheet === sheet) capture.disabled = false;
+      } catch {
+        fallback();
+      }
+    };
+    if (fileTransferEnabled) {
+      if (mobile) {
+        action('image', t('dialogs.modals.dm_attachments.gallery'), pick(mediaInput));
+        action('camera', t('screens.chat_view.text_115'), camera);
+      }
+      action('clip', t('screens.chat_view.text_117'), pick(fileInput));
+    }
+    if (queuedFiles.length || activeEdit) return;
+    action('profile', t('dm_contact.title'), () => dmContacts.pick(sheet, async (login, caption) => {
+      const replying = activeReply;
+      const prefix = replying ? buildDmReplyTechBlock({ baseKey: replying.baseKey }) : '';
+      const finalText = prefix + buildDmContactTechBlock(login) + sanitizeUserDmTextForSend(caption.trim());
+      const count = dmTextOverflow(finalText);
+      if (count) {
+        showToast(t('screens.chat_view.too_long', { count }), { kind: 'error' });
+        return false;
+      }
+      try {
+        await enqueueDm({ chatId, finalText });
+        onQueued(replying);
+        return true;
+      } catch {
+        if (!disposed) showToast(t('screens.chat_view.outbox_storage'), { kind: 'error' });
+        return false;
+      }
+    }));
+  };
+  fileToggle.addEventListener('click', openAttachments);
+  for (const picker of [fileInput, mediaInput, photoInput, videoInput]) {
+    picker.addEventListener('change', () => {
       const files = Array.from(picker.files || []);
-      // Сброс сразу: тот же файл можно выбрать снова, если его убрали из очереди.
       picker.value = '';
       if (files.length) queueSelectedFiles(files);
     });
+  }
+  input.addEventListener('paste', event => {
+    const files = Array.from(event.clipboardData?.files || []);
+    if (!files.length || fileToggle.disabled || fileToggle.hidden) return;
+    event.preventDefault();
+    queueSelectedFiles(files);
   });
+  // Поле ввода находится в отдельном слоте AppShell.
+  for (const target of [screen, form]) {
+    target.addEventListener('dragover', event => {
+      if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
+    });
+    target.addEventListener('drop', event => {
+      const files = Array.from(event.dataTransfer?.files || []);
+      if (!files.length) return;
+      event.preventDefault();
+      queueSelectedFiles(files);
+    });
+  }
   screen.addEventListener('pointerdown', (event) => {
     if (form.contains(event.target)) return;
     if (emojiPickerOpen) closeEmojiPicker();
-    if (fileActionVisible) setFileActionVisible(false);
   });
 
   sendBtn?.addEventListener('pointerdown', (event) => {
@@ -2916,11 +2884,10 @@ export function render({ navigate, route, chrome }) {
     }
   });
 
-  // Только обычный Enter отправляет текст. С модификаторами Enter остаётся переносом строки.
+  // На телефоне оставляем клавиатуре штатный перенос строки.
   // IME-композиция не должна случайно отправлять незавершённый ввод.
   input.addEventListener('keydown', (event) => {
-    if (!isDmSendEnter(event)) return;
-    event.preventDefault();
+    if (!handleDmEnter(event, input, mobile)) return;
     if (shared?.files.length || queuedFiles.length || String(input.value || '').trim()) form.requestSubmit();
   });
 
@@ -2937,13 +2904,8 @@ export function render({ navigate, route, chrome }) {
       return;
     }
     if (!text) return;
-    input.value = '';
-    autoResizeComposer(input);
-    syncComposerLayout();
-    updateSendButtonMode();
     closeEmojiPicker();
     await sendTextMessage(text);
-    focusInputToEnd();
   });
 
   const handleIncomingChatRefresh = async (event) => {
@@ -2966,6 +2928,12 @@ export function render({ navigate, route, chrome }) {
   };
 
   window.addEventListener('shine-chat-messages-updated', handleIncomingChatRefresh);
+  const handleUploadProgress = ({ detail }) => {
+    if (disposed || detail.chatId !== chatId) return;
+    const note = log.querySelector(`[data-upload-id="${CSS.escape(detail.id)}"]`);
+    if (note) note.textContent = t('screens.chat_view.upload_progress', { value1: detail.percent });
+  };
+  window.addEventListener('shine-dm-upload-progress', handleUploadProgress);
   window.addEventListener('shine-dm-delivery-updated', handleDeliveryRefresh);
   // Срок «без звука» вышел или звук переключили из списка чатов – значок в шапке следует за этим.
   const handleChatPrefsUpdated = () => {
@@ -3006,7 +2974,8 @@ export function render({ navigate, route, chrome }) {
   logResizeObserver?.observe(log);
   chrome?.setComposer(form);
   renderLog(log, chatId, {
-    onOpenActions: handleOpenActions,
+    dmContacts, onOpenActions: handleOpenActions,
+    onRetry: retryTextMessage,
     navigate,
     markAsRead: false,
     scrollMode: hasUnreadIncoming ? 'unread' : 'latest',
@@ -3027,6 +2996,10 @@ export function render({ navigate, route, chrome }) {
   screen.cleanup = () => {
     if (disposed) return;
     disposed = true;
+    dmContacts.cleanup();
+    attachmentSheet?.close();
+    clearPreviews();
+    activeEdit?.queued?.release();
     callDialogLifetime.abort();
     window.clearTimeout(searchDebounce);
     // После ухода со страницы запись поиска в истории уже не текущая: close() только снимает слой.
@@ -3040,6 +3013,7 @@ export function render({ navigate, route, chrome }) {
     voice?.destroy();
     window.removeEventListener('shine-chat-messages-updated', handleIncomingChatRefresh);
     window.removeEventListener('shine-dm-delivery-updated', handleDeliveryRefresh);
+    window.removeEventListener('shine-dm-upload-progress', handleUploadProgress);
     window.removeEventListener(DM_CHAT_PREFS_EVENT, handleChatPrefsUpdated);
     boundScrollContainer?.removeEventListener('scroll', handleHistoryScroll);
     logResizeObserver?.disconnect();

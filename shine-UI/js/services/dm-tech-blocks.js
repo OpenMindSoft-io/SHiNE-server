@@ -1,3 +1,4 @@
+import { isFullShineLogin } from './shine-routes.js';
 import { t } from '../i18n/index.js';
 import { decodeWaveform } from '../components/dm-voice-waveform.js';
 function defaultParsed(rawText = '') {
@@ -108,9 +109,10 @@ function normalizeFileAttachment(fields = {}) {
   const mime = decodeFileField(fields.mime || '').trim() || 'application/octet-stream';
   const size = Number(fields.size || 0);
   const encryptedSize = Number(fields.encsize || 0);
-  if (!id || (version < 3 && !url) || !keyB64Url || !Number.isFinite(size) || size < 0) return null;
+  const r2 = version === 0.9 || version === 3;
+  if (!id || (!r2 && !url) || !keyB64Url || !Number.isFinite(size) || size < 0) return null;
 
-  if (version >= 2) {
+  if (r2 || version === 2) {
     const ivPrefixB64Url = String(fields.ivp || '').trim();
     if (!ivPrefixB64Url) return null;
     const chunkSize = Number(fields.chunk || 0);
@@ -162,18 +164,19 @@ function normalizeFileAttachment(fields = {}) {
 // лишь для совместимости при чтении и пересылке старой переписки.
 // V3 — временный формат вложений, независимый от доставки самого сообщения.
 export function buildDmFileTechBlock(attachment = {}) {
-  const version = Math.max(1, Math.floor(Number(attachment?.version || 1)));
+  const version = Number(attachment?.version || 1);
   const id = String(attachment?.id || '').trim();
   const url = String(attachment?.url || '').trim();
   const keyB64Url = String(attachment?.keyB64Url || '').trim();
   const size = Math.max(0, Math.floor(Number(attachment?.size || 0)));
   const encryptedSize = Math.max(0, Math.floor(Number(attachment?.encryptedSize || 0)));
-  if (!id || (version < 3 && !url) || !keyB64Url) throw new Error('Не хватает данных для технического блока файла');
+  const r2 = version === 0.9 || version === 3;
+  if (!id || (!r2 && !url) || !keyB64Url) throw new Error('Не хватает данных для технического блока файла');
   const name = encodeURIComponent(String(attachment?.name || 'file'));
   const mime = encodeURIComponent(String(attachment?.mime || 'application/octet-stream'));
   const encodedUrl = encodeURIComponent(url);
 
-  if (version >= 2) {
+  if (r2 || version === 2) {
     const ivPrefix = String(attachment?.ivPrefixB64Url || '').trim();
     if (!ivPrefix) throw new Error('Не хватает IV prefix для chunked-файла');
     const chunkSize = Math.max(0, Math.floor(Number(attachment?.chunkSize || 0)));
@@ -185,16 +188,21 @@ export function buildDmFileTechBlock(attachment = {}) {
     const waveform = String(attachment?.waveform || '');
     const waveformField = kind === 'voice' && decodeWaveform(waveform) ? `;wf=${waveform}` : '';
     const torrentFields = version === 2 ? `;th=${torrentHash};pr=${piecesRoot}` : '';
-    // Новые DM v3: в E2EE передаём идентификаторы и ключи, а домен — через senderLogin.
+    // Новые DM 0.9: в E2EE передаём идентификаторы и ключи, а домен — через senderLogin.
     // URL ранее созданных v3 и legacy v2/v1 продолжаем читать без изменения.
-    const urlField = version >= 3 ? '' : `;url=${encodedUrl}`;
-    const uploadTime = version >= 3 ? `;at=${Math.max(0, Math.floor(Number(attachment?.uploadedAtMs || 0)))}` : '';
+    const urlField = r2 ? '' : `;url=${encodedUrl}`;
+    const uploadTime = r2 ? `;at=${Math.max(0, Math.floor(Number(attachment?.uploadedAtMs || 0)))}` : '';
     return `<S:file;v=${version};id=${id}${urlField};key=${keyB64Url};ivp=${ivPrefix};name=${name};mime=${mime};size=${size};encsize=${encryptedSize};chunk=${chunkSize};chunks=${chunkCount}${torrentFields};kind=${kind};dur=${durationMs}${waveformField}${uploadTime}>`;
   }
 
   const ivB64Url = String(attachment?.ivB64Url || '').trim();
   if (!ivB64Url) throw new Error('Не хватает IV для файла v1');
   return `<S:file;v=1;id=${id};url=${encodedUrl};key=${keyB64Url};iv=${ivB64Url};name=${name};mime=${mime};size=${size};encsize=${encryptedSize}>`;
+}
+
+export function buildDmContactTechBlock(login) {
+  if (!isFullShineLogin(login) || login !== String(login).trim()) throw new Error('INVALID_CONTACT');
+  return `<S:contact;v=1;login=${login}>`;
 }
 
 export function parseDmTechBlocks(rawText = '') {
@@ -266,12 +274,17 @@ export function parseDmTechBlocks(rawText = '') {
   }
 
   const visibleText = text.slice(cursor);
-  const displayText = callSummary ? buildCallDisplayText(callSummary) : visibleText;
+  const contact = blocks.find(block => block.kind === 'contact');
+  const contactLogin = contact?.version === 1 && isFullShineLogin(contact.fields.login)
+    && blocks.every(block => block === contact || block.kind === 'reply') ? contact.fields.login : '';
+  const displayText = contactLogin ? [`👤 ${contactLogin}`, visibleText].filter(Boolean).join('\n')
+    : callSummary ? buildCallDisplayText(callSummary) : visibleText;
   return {
     rawText: text,
     prefixText: text.slice(0, cursor),
     visibleText,
     displayText,
+    contactLogin,
     blocks,
     replyRef,
     callSummary,

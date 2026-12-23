@@ -11,7 +11,7 @@
 
 - UI использует `SendMessagePair`, `DeleteMessage`, `DeleteConversation`
   и `GetDirectMessages`;
-- `ReceiveIncomingMessage` — внутренняя доставка одной входящей копии на
+- `ReceiveIncomingMessage` — доставка одной входящей копии на
   единственный access-сервер получателя.
 - сервер поддерживает материализованный слой диалогов `dm_dialog_state`; `read receipt` обновляет серверный watermark и `unreadCount`, а не только локальный клиентский флаг.
 - в `dm_dialog_state` сервер также хранит `last_message_blob_b64` для последнего контентного DM в base64, чтобы клиент мог отрисовать список чатов без дополнительного запроса.

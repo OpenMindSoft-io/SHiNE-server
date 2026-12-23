@@ -176,3 +176,12 @@ test('объём сообщений: у эмодзи без пузыря нет 
     assert.doesNotMatch(block, /backdrop-filter:\s*blur/);
   }
 });
+
+test('пять закреплений, без дублей, удаление из середины и добавление в конец', () => {
+  login('pins');
+  for (const id of ['a','b','c','d','e','a']) prefs.setDmChatPinned(id, true);
+  assert.equal(prefs.setDmChatPinned('f', true), false);
+  prefs.setDmChatPinned('c', false);
+  prefs.setDmChatPinned('f', true);
+  assert.deepEqual(prefs.getPinnedDmChats(), ['a','b','d','e','f']);
+});

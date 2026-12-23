@@ -1,3 +1,4 @@
+import { pruneDmBanners, showDmBanner } from './components/dm-banners.js';
 window.__SHINE_STARTUP_MARKS__?.mark('main_js_start');
 import { restoreShare, activateShare, allowShareNavigation, restoreSharePath, checkShareOwner, getPendingShare, finishShare, isShareSending } from './services/share-flow.js';
 import { isDmPreviewHidden } from './services/dm-preview-settings.js';
@@ -46,6 +47,7 @@ import {
   authService,
   addAppLogEntry,
   authorizeSession,
+  unlockOfflineSession,
   hydrateMessagesFromStore,
   isSessionInvalidError,
   refreshSessions,
@@ -65,6 +67,11 @@ import {
   hasUrlEntrySettingsOverride,
   setContacts,
 } from './state.js';
+import { loadOfflineSession } from './services/offline-session.js';
+import { loadEncryptedUserSecrets } from './services/key-vault.js';
+import { setWalletSessionCheck } from './services/solana-rpc-gateway.js';
+import { resumeDmOutbox, startDmOutbox, stopDmOutbox } from './services/dm-outbox-runtime.js';
+import { prepareOfflineShell } from './services/offline-shell.js';
 
 
 import * as startView from './pages/start-view.js?v=20261104';
@@ -128,6 +135,7 @@ import * as messagesList from './pages/messages-list.js?v=202610130400';
 import * as contactSearchView from './pages/contact-search-view.js';
 import * as chatView from './pages/chat-view.js?v=202611170124';
 import * as chatMediaView from './pages/chat-media-view.js';
+import { bindSettingsSync, startSettingsSync } from './services/user-settings-service.js';
 import { isDmChatMuted } from './services/dm-chat-prefs.js';
 import { isDeveloperToolsEnabled } from './services/feature-settings.js';
 import * as userProfileView from './pages/user-profile-view.js?v=20261110-pwa-avatar';
@@ -281,6 +289,7 @@ function stopChannelsPrefetch() {
   channelsPrefetchTimerId = null;
 }
 let sessionRuntimeStarted = false;
+let pwaPushStarted = false;
 let connectionState = '';
 let connectionStatusText = '';
 let connectionRetryBannerEl = null;
@@ -372,7 +381,8 @@ setCallDebugReporter((payload) => authService.reportClientDebug(payload));
 
 function setShellMetricVar(name, valuePx) {
   if (!appShellEl) return;
-  appShellEl.style.setProperty(name, `${Math.max(0, Math.ceil(Number(valuePx || 0)))}px`);
+  const value = `${Math.max(0, Math.ceil(Number(valuePx || 0)))}px`;
+  if (appShellEl.style.getPropertyValue(name) !== value) appShellEl.style.setProperty(name, value);
 }
 
 function setKeyboardOffsetPx(valuePx = 0) {
@@ -441,7 +451,15 @@ function attachSlotHeightObserver(slotEl, cssVarName) {
     const visible = !slotEl.hidden && slotEl.childElementCount > 0;
     setShellMetricVar(cssVarName, visible ? slotEl.offsetHeight : 0);
   };
-  const observer = new ResizeObserver(sync);
+  // Изменение высоты панелей влияет на соседние слоты. Пишем после цикла измерений.
+  let frame = null;
+  const observer = new ResizeObserver(() => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      sync();
+    });
+  });
   observer.observe(slotEl);
   sync();
   return { observer, sync };
@@ -694,21 +712,32 @@ async function tryLockPortraitOrientation() {
   }
 }
 
-async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, messageKey, notificationVersionMs, plaintext = '') {
+function visibleDmChat() {
+  const route = getRoute();
+  return route.pageId === 'chat-view' ? normalizeDmChatId(route.params?.chatId) : '';
+}
+
+function unreadDmRows(login) {
+  return getChatMessages(login).filter(row => row.from === 'in' && row.unread && Number(row.messageType) === 1);
+}
+
+async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, messageKey, notificationVersionMs, plaintext = '', silent = false) {
   const title = t('remaining.app.message_from_login', { login: fromLogin });
-  let body = (!await isDmPreviewHidden() && dmPreviewText(plaintext)) || dmUnreadLabel(unreadCount);
+  let body = (!await isDmPreviewHidden() && plaintext) || dmUnreadLabel(unreadCount);
   try {
     const registration = await navigator.serviceWorker?.getRegistration?.();
     if (registration?.showNotification) {
       const tag = dmNotificationTag(toLogin, fromLogin);
       const existing = await registration.getNotifications({ tag });
-      if (existing.some(row => row.data?.messageKey === messageKey || Number(row.data?.notificationVersionMs || 0) > notificationVersionMs)) return;
+      const duplicate = existing.find(row => row.data?.messageKey === messageKey);
+      if (duplicate && (!duplicate.data.previewPending || !plaintext)) return;
+      if (existing.some(row => Number(row.data?.notificationVersionMs || 0) > notificationVersionMs)) return;
       if (await isDmPreviewHidden()) body = dmUnreadLabel(unreadCount);
-      await registration.showNotification(title, {
+      await registration.showNotification(unreadCount > 1 ? title + ' · ' + unreadCount : title, {
         body,
         tag: dmNotificationTag(toLogin, fromLogin),
-        renotify: true, // каждое новое DM — отдельный сигнал, но одна карточка на собеседника
-        silent: false,
+        renotify: !silent && !duplicate,
+        silent: silent || Boolean(duplicate),
         data: {
           kind: 'new_message',
           fromLogin,
@@ -716,15 +745,18 @@ async function notifyHiddenIncomingMessage(fromLogin, toLogin, unreadCount, mess
           messageKey,
           unreadCount,
           notificationVersionMs,
+          previewPending: !plaintext,
         },
       });
+      if (duplicate) return;
     } else {
-      new Notification(title, { body });
+      new Notification(title, { body, silent });
     }
   } catch {
     // ignore notification errors
   }
 
+  if (silent) return;
   try {
     if (typeof navigator.vibrate === 'function') {
       navigator.vibrate([140, 80, 220, 90, 180]);
@@ -981,6 +1013,7 @@ async function processPendingCallPushActionIfPossible() {
 function setConnectionStatus(nextState, text = '') {
   const state = String(nextState || '').trim();
   if (!state) return;
+  if (state === 'connected' && connectionState !== state) resumeDmOutbox();
   connectionState = state;
   connectionStatusText = String(text || '').trim();
   if (state === 'connected') {
@@ -1321,7 +1354,11 @@ window.addEventListener('error', (event) => {
   // алертом такие не показываем (в лог и captureClientError выше уже записаны).
   const isOpaqueCrossOriginError = String(event.message || '') === 'Script error.'
     && !event.filename && !(event.error?.stack);
-  if (isOpaqueCrossOriginError) return;
+  // Браузер перенёс часть измерений на следующий кадр. Оставляем диагностику без модального окна.
+  const deferredResize = !event.error && !event.lineno && !event.colno &&
+    (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+     event.message === 'ResizeObserver loop limit exceeded');
+  if (isOpaqueCrossOriginError || deferredResize) return;
 
   const reportId = getLastClientErrorPayload()?.errorId || '';
   const details = {
@@ -1461,6 +1498,7 @@ async function redirectToActiveKeyRotationIfNeeded() {
 }
 
 function renderApp() {
+  pruneDmBanners(state.session.isAuthorized && state.session.sessionId, visibleDmChat());
   // Avoid remounting the composer while an encrypted share upload is in progress.
   if (state.session.isAuthorized && isShareSending()) return;
   // Перемонтирование того же экрана оборвало бы запись или отправку голосового (например,
@@ -1545,6 +1583,9 @@ function renderApp() {
     }
 
     screenEl.append(screen);
+    // Первый экран уже смонтирован. Доступ к нему не зависит от Ping или WebSocket:
+    // при запуске без сети заставка иначе навсегда закрывает локальные данные.
+    finishInitialConnectionSplash();
     if (!window.__SHINE_STARTUP_MARKS__?.marks.some(item => item.name === 'first_dom_render')) {
       window.__SHINE_STARTUP_MARKS__?.mark('first_dom_render');
     }
@@ -1587,6 +1628,16 @@ function refreshUnreadUi() {
   refreshToolbarOnly();
 }
 
+async function refreshSessionLists() {
+  await refreshSessions();
+  window.__SHINE_STARTUP_MARKS__?.mark('sessions_loaded');
+  try {
+    const contacts = await authService.listContacts();
+    setContacts(contacts.contacts || []);
+    window.__SHINE_STARTUP_MARKS__?.mark('contacts_loaded');
+  } catch {}
+}
+
 async function tryAutoLogin() {
   if (state.session.isLocalDemo) return;
   if (!state.session.login || !state.session.sessionId) return;
@@ -1597,13 +1648,7 @@ async function tryAutoLogin() {
     const resumed = await authService.resumeSession(state.session.login, state.session.sessionId);
     authorizeSession(resumed);
     window.__SHINE_STARTUP_MARKS__?.mark('session_restored');
-    await refreshSessions();
-    window.__SHINE_STARTUP_MARKS__?.mark('sessions_loaded');
-    try {
-      const contacts = await authService.listContacts();
-      setContacts(contacts.contacts || []);
-      window.__SHINE_STARTUP_MARKS__?.mark('contacts_loaded');
-    } catch {}
+    await refreshSessionLists();
   } catch (error) {
     window.__SHINE_STARTUP_MARKS__?.mark('session_restore_failed');
     if (isSessionInvalidError(error)) {
@@ -1614,20 +1659,32 @@ async function tryAutoLogin() {
   }
 }
 
+async function tryOfflineUnlock() {
+  const { login, sessionId } = state.session;
+  if (!login || !sessionId || state.session.isLocalDemo) return false;
+  try {
+    const saved = await loadOfflineSession(login, sessionId);
+    if (!saved?.storagePwd) return false;
+    await loadEncryptedUserSecrets(login, saved.storagePwd);
+    unlockOfflineSession(saved);
+    await hydrateMessagesFromStore();
+    await startDmOutbox();
+    renderApp();
+    return true;
+  } catch (error) {
+    addAppLogEntry({ level: 'warn', source: 'offline-session', message: 'Локальный вход недоступен',
+      details: { error: error?.message || 'unknown' } });
+    return false;
+  }
+}
+
 async function ensureSessionRuntimeStarted() {
   if (state.session.isLocalDemo) return;
   if (!state.session.isAuthorized || sessionRuntimeStarted) return;
   sessionRuntimeStarted = true;
 
-  if (!isLocalPreviewHost()) {
-    await initPwaPush({
-      authService,
-      onLog: (entry) => addAppLogEntry(entry),
-    });
-  }
-
   startConnectionMonitor();
-  startChannelsPrefetch();
+  if (state.session.isServerAuthorized) startChannelsPrefetch();
 
   if (reconnectIntervalId) {
     window.clearInterval(reconnectIntervalId);
@@ -1636,7 +1693,7 @@ async function ensureSessionRuntimeStarted() {
   reconnectIntervalId = window.setInterval(async () => {
     if (!state.session.isAuthorized) return;
     if (!isReconnectAllowedNow()) return;
-    if (wsIsOpen()) return;
+    if (wsIsOpen() && authService.ws.isSessionReady()) return;
 
     try {
       await authService.ws.open();
@@ -1660,9 +1717,9 @@ async function ensureSessionRuntimeStarted() {
   await processPendingCallPushActionIfPossible();
 }
 
-async function init() {
+export async function init(publicSession = null) {
   window.__SHINE_STARTUP_MARKS__?.mark('app_init_start');
-  const shareReady = restoreShare();
+  const shareReady = publicSession ? null : restoreShare();
   const languageReady = initI18n();
   // App остаётся единственным владельцем полного mount/unmount страниц.
   onLanguageChange(() => {
@@ -1670,8 +1727,8 @@ async function init() {
   });
   applyThemeMode();
   watchSystemTheme();
-  consumeCallPushActionFromUrlIfAny();
-  const initialNotificationOpenPayload = consumeNotificationOpenFromUrlIfAny();
+  if (!publicSession) consumeCallPushActionFromUrlIfAny();
+  const initialNotificationOpenPayload = publicSession ? null : consumeNotificationOpenFromUrlIfAny();
   void tryLockPortraitOrientation();
 
   if (state.session.isLocalDemo) {
@@ -1685,10 +1742,12 @@ async function init() {
   });
 
   setSessionResetHandler(() => {
+    stopDmOutbox();
     // Keep an incoming share during initial sign-in, but discard a draft bound to a logged-out user.
     checkShareOwner('');
     keyRotationRouteLock = false;
     sessionRuntimeStarted = false;
+    pwaPushStarted = false;
     stopChannelsPrefetch();
     startConnectionMonitor();
     clearKeepAliveEntries();
@@ -1703,7 +1762,16 @@ async function init() {
     keyRotationRouteLock = Boolean(event.detail?.active);
   });
 
+  setWalletSessionCheck(() => !state.session.isAuthorized || authService.ws.isSessionReady());
+  bindSettingsSync();
   setSessionAuthorizedHandler(() => {
+    void startSettingsSync();
+    void startDmOutbox();
+    if (!isLocalPreviewHost() && !pwaPushStarted) {
+      pwaPushStarted = true;
+      void initPwaPush({ authService, onLog: entry => addAppLogEntry(entry) }).catch(() => { pwaPushStarted = false; });
+    }
+    startChannelsPrefetch();
     void ensureSessionRuntimeStarted();
     void processPendingCallPushActionIfPossible();
     void redirectToActiveKeyRotationIfNeeded();
@@ -1720,10 +1788,13 @@ async function init() {
           try {
             const { login, sessionId, storagePwdInMemory: storagePwd } = state.session;
             const payload = data.payload || {};
-            if (state.session.isAuthorized && wsIsOpen() && authService.ws.isSessionReady()
-                && dmPreviewTarget(payload, login) && !await isDmPreviewHidden()) {
-              text = await fetchDmPreview({ auth: authService, payload, login, storagePwd,
+            if (state.session.isAuthorized && dmPreviewTarget(payload, login) && !await isDmPreviewHidden()) {
+              const password = storagePwd || (await loadOfflineSession(login, sessionId))?.storagePwd;
+              const messages = unreadDmRows(payload.fromLogin).filter(row => row.rawBlobB64)
+                .map(row => ({ ...row, blobB64: row.rawBlobB64 }));
+              text = await fetchDmPreview({ auth: authService, payload, login, storagePwd: password,
                 getDirectMessages: (params) => {
+                  if (messages.some(row => row.messageKey === payload.messageKey)) return { messages };
                   // Guard against a concurrent logout/reconnect; never reconnect for a preview.
                   if (state.session.sessionId !== sessionId || !wsIsOpen() || !authService.ws.isSessionReady()) return {};
                   return authService.ws.request('GetDirectMessages', params, 7000, { existingOnly: true })
@@ -1909,24 +1980,36 @@ async function init() {
       if (added && isIncomingForCurrent) {
         shouldRefreshToolbarUnread = true;
       }
-      // Чат «без звука»: сообщение и счётчик непрочитанных приходят как обычно, но без сигнала и уведомления.
-      if (added && isIncomingForCurrent && !payload.backlog && !isDmChatMuted(chatId)) {
+      // Чат «без звука»: сообщение и счётчик непрочитанных приходят как обычно, уведомление показывается без сигнала.
+      if (added && isIncomingForCurrent && !payload.backlog && !parsed.revisionTimeMs && !parsed.deleted) {
+        const silent = isDmChatMuted(chatId);
         const parsedText = parseDmTechBlocks(text);
         const suppressHiddenNotification = parsedText.callSummary?.status === 'completed';
         const toLogin = String(state.session.login || payload.toLogin || '').trim();
         const serverUnread = Number(payload.unreadCount);
-        const localUnread = getChatMessages(chatId)
-          .filter((row) => row?.from === 'in' && row?.unread && Number(row?.messageType) === 1).length;
+        const rows = unreadDmRows(chatId);
         const unreadCount = Number.isFinite(serverUnread) && serverUnread > 0
-          ? serverUnread : Math.max(1, localUnread);
+          ? serverUnread : Math.max(1, rows.length);
+        const latest = decryptedForPreview && dmPreviewText(text);
+        const preview = latest ? rows.slice(-Math.min(3, unreadCount))
+          .map(row => dmPreviewText(row.text).replace(/\s+/gu, ' ')).filter(Boolean).join('\n') : '';
         if (document.visibilityState === 'visible') {
-          void playDmSignal({ extended: false });
+          if (visibleDmChat() !== chatId && !suppressHiddenNotification) {
+            const sessionId = state.session.sessionId;
+            showDmBanner({ id: chatId, login: fromLogin, sessionId, count: unreadCount,
+              body: preview || dmUnreadLabel(unreadCount),
+              open: () => {
+                if (state.session.sessionId === sessionId) navigate('chat/' + encodeURIComponent(fromLogin));
+              },
+            });
+            if (!silent) void playDmSignal({ extended: false });
+          }
         } else if (Notification.permission === 'granted' && !suppressHiddenNotification) {
           void notifyHiddenIncomingMessage(
             fromLogin, toLogin, unreadCount, messageKey, Number(payload.notificationVersionMs || 0),
-            decryptedForPreview ? text : '',
+            preview, silent,
           );
-        } else if (!suppressHiddenNotification) {
+        } else if (!silent && !suppressHiddenNotification) {
           void playDmSignal({ extended: true });
         }
       }
@@ -2091,10 +2174,30 @@ async function init() {
 
   // Словари загружаются до первого экрана, без вспышки неправильного языка.
   await languageReady;
+  if (publicSession) {
+    window.sessionStorage.removeItem('shine-public-return-path');
+    authorizeSession(publicSession);
+  }
   const shareError = await shareReady;
   if (shareError) showToast(t(`remaining.share.error_${shareError}`), { kind: 'error' });
-  if ('serviceWorker' in navigator && !isLocalPreviewHost()) {
-    void navigator.serviceWorker.register('/firebase-messaging-sw.js', { scope: '/', type: 'module', updateViaCache: 'none' }).catch(error => console.warn('Share worker registration failed', error));
+  if ('serviceWorker' in navigator) {
+    void prepareOfflineShell(CURRENT_BUILD_HASH)
+      .then(() => {
+        window.__SHINE_OFFLINE_READY__ = true;
+        const noticeKey = 'shine-offline-ready-notified-build';
+        let notified = false;
+        try { notified = localStorage.getItem(noticeKey) === CURRENT_BUILD_HASH; } catch {}
+        if (!notified) {
+          showToast(t('remaining.offline_shell.ready'), { kind: 'success' });
+          try { localStorage.setItem(noticeKey, CURRENT_BUILD_HASH); } catch {}
+        }
+      })
+      .catch(error => {
+        window.__SHINE_OFFLINE_READY__ = false;
+        addAppLogEntry({ level: 'warn', source: 'offline-shell', message: 'Не удалось сохранить приложение для автономной работы',
+          details: { error: error?.message || 'unknown' } });
+        showToast(t('remaining.offline_shell.failed'), { kind: 'error' });
+      });
   }
 
   // Важно: сначала всегда отрисовываем UI (чтобы не было "чёрного экрана"),
@@ -2106,6 +2209,16 @@ async function init() {
 
   void (async () => {
     try {
+      if (publicSession) {
+        await hydrateMessagesFromStore();
+        startConnectionMonitor();
+        startPeriodicUiVersionCheck();
+        try { await refreshSessionLists(); }
+        catch (error) { console.warn('SHiNE: session lists unavailable', error); }
+        return;
+      }
+      if (!hasUrlEntrySettingsOverride()) await tryOfflineUnlock();
+      void ensureSessionRuntimeStarted();
       let urlEntrySettingsReady = true;
       try {
         await applyUrlServerLoginOverrideIfNeeded();
@@ -2133,14 +2246,14 @@ async function init() {
       if (initialNotificationOpenPayload) {
         await handleNotificationClick(initialNotificationOpenPayload);
       }
-      await hydrateMessagesFromStore();
+      if (state.session.isAuthorized) await hydrateMessagesFromStore();
       if (!state.session.isLocalDemo) {
         startConnectionMonitor();
         startPeriodicUiVersionCheck();
       }
       await ensureSessionRuntimeStarted();
     } finally {
-      renderApp();
+      if (!publicSession) renderApp();
     }
   })();
 
@@ -2159,7 +2272,7 @@ async function init() {
     void unlockDmAudio();
   }, { passive: true });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
+    if (document.visibilityState !== 'visible') return pruneDmBanners();
     void tryLockPortraitOrientation();
     void checkConnectionHealth();
   });
@@ -2180,5 +2293,3 @@ authService.ws.setRequestGuard(async (op) => {
   if (!state.session.isAuthorized || authService.ws.isSessionReady()) return;
   await ensureSessionAfterWsReconnect();
 });
-
-init();

@@ -1,3 +1,4 @@
+import { createFileCacheSettings } from '../components/file-cache-settings.js';
 import { getFileTransportMode, setFileTransportMode } from '../services/file-transport.js';
 import { t, th } from '../i18n/index.js';
 import { createTopBar } from '../components/topbar.js';
@@ -57,6 +58,6 @@ export function render({ navigate, chrome }) {
   fileMode.value = getFileTransportMode();
   fileMode.addEventListener('change', () => setFileTransportMode(fileMode.value));
   section.append(fileRow);
-  screen.append(section);
+  screen.append(section, createFileCacheSettings());
   return screen;
 }

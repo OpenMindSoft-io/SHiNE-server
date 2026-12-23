@@ -2,8 +2,114 @@ import { saveShare } from './js/services/share-inbox.js';
 import { resolveDmPushPreview } from './js/services/dm-preview-worker.js';
 import { isDmPreviewHidden, saveDmPreviewDiagnostics, getDmPreviewSession } from './js/services/dm-preview-settings.js';
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+const SHINE_SHELL_BUILD = 'source';
+const SHINE_SHELL_PREFIX = 'shine-app-shell-';
+const SHINE_SHELL_CACHE = SHINE_SHELL_PREFIX + SHINE_SHELL_BUILD;
+const SHINE_READY_KEY = '/__shine/offline-ready';
+
+async function cacheShell() {
+  const manifestResponse = await fetch('/offline-assets.json', { cache: 'no-store' });
+  if (!manifestResponse.ok) throw new Error('OFFLINE_MANIFEST_UNAVAILABLE');
+  const manifest = await manifestResponse.json();
+  if (!Array.isArray(manifest.assets) || manifest.version !== SHINE_SHELL_BUILD) throw new Error('OFFLINE_MANIFEST_VERSION');
+  const cache = await caches.open(SHINE_SHELL_CACHE);
+  const shell = await fetch('/', { cache: 'no-store' });
+  if (!shell.ok || !shell.headers.get('content-type')?.includes('text/html')) throw new Error('OFFLINE_SHELL_UNAVAILABLE');
+  const html = await shell.clone().text();
+  if (!html.includes(`window.__SHINE_BUILD_HASH__ = '${SHINE_SHELL_BUILD}'`)) throw new Error('OFFLINE_SHELL_VERSION');
+  await cache.put('/', shell);
+  await cache.put('/offline-assets.json', new Response(JSON.stringify(manifest), { headers: { 'Content-Type': 'application/json' } }));
+  // Готовим полный комплект в install: это работает даже если app.js не успел
+  // запуститься на открытой странице. Маркер ставится лишь после всех файлов.
+  for (let index = 0; index < manifest.assets.length; index += 8) {
+    await Promise.all(manifest.assets.slice(index, index + 8).map(async path => {
+      const saved = await cache.match(path);
+      if (saved && !saved.headers.get('content-type')?.includes('text/html')) return;
+      const url = new URL(path, self.location.origin);
+      if (url.origin !== self.location.origin) throw new Error('OFFLINE_ASSET_ORIGIN');
+      const response = await fetch(url, { cache: 'no-store' });
+      if (!response.ok || response.type !== 'basic' || response.headers.get('content-type')?.includes('text/html')) throw new Error(`OFFLINE_ASSET_FAILED:${path}`);
+      await cache.put(path, response);
+    }));
+  }
+  await cache.put(SHINE_READY_KEY, new Response(SHINE_SHELL_BUILD));
+}
+
+let preparation;
+function prepareShell() {
+  if (!preparation) preparation = cacheShell().finally(() => { preparation = null; });
+  return preparation;
+}
+
+self.addEventListener('install', event => {
+  event.waitUntil(prepareShell().then(() => self.skipWaiting()));
+});
+
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const old = (await caches.keys()).filter(name => name.startsWith(SHINE_SHELL_PREFIX) && name !== SHINE_SHELL_CACHE);
+    // Предыдущая версия нужна вкладкам, которые ещё используют её URL ресурсов.
+    await Promise.all(old.slice(0, -1).map(name => caches.delete(name)));
+    await self.clients.claim();
+  })());
+});
+
+// При пропавшей связи TCP может зависнуть ещё до загрузки index.html.
+async function fetchForLaunch(request) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    return await fetch(request, { cache: 'no-store', signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+let sourceServerAvailable = false;
+self.addEventListener('fetch', event => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin) return;
+  // Принудительное чтение никогда не должно подменяться оболочкой приложения.
+  const publicPath = url.pathname.startsWith('/SHiNE/');
+  if (publicPath && url.searchParams.get('html') === '1') return;
+  const isNavigation = event.request.mode === 'navigate';
+  const isSpaPath = url.pathname === '/' || url.pathname === '/index.html'
+    || /^\/(?:start|entry-settings|register|topup|devnet-topup|login|profile|profiles|messages|contacts|search|chat|channels|channel|thread|network|notifications|settings|wallet|quene|devices|remote-addblock-session|SHiNE|user)(?:\/|$)/.test(url.pathname);
+  const isAsset = /^(?:\/app\/|\/js\/|\/styles\/|\/img\/|\/assets\/|\/manifest\.webmanifest$)/.test(url.pathname);
+  if (!isAsset && !(isNavigation && isSpaPath)) return;
+  event.respondWith((async () => {
+    const active = await caches.open(SHINE_SHELL_CACHE);
+    if (isNavigation) {
+      try {
+        const fresh = await fetchForLaunch(event.request);
+        if (publicPath) { sourceServerAvailable = true; return fresh; }
+        if (fresh.ok && fresh.headers.get('content-type')?.includes('text/html')) {
+          sourceServerAvailable = true;
+          return fresh;
+        }
+      } catch { /* offline: use the last complete shell */ }
+      sourceServerAvailable = false;
+      const shell = await active.match('/');
+      if (shell && await active.match(SHINE_READY_KEY)) return shell;
+      return new Response('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>SHiNE</title><p>Для первого автономного запуска откройте SHiNE с подключением к интернету и дождитесь завершения загрузки приложения.</p><p>To finish offline setup, open SHiNE with an internet connection and wait for the app download to complete.</p>', { status: 503, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+    }
+    // В исходниках нет уникальной версии на каждую правку.
+    if (SHINE_SHELL_BUILD === 'source' && sourceServerAvailable && self.navigator.onLine) {
+      try {
+        const fresh = await fetchForLaunch(event.request);
+        if (fresh.ok && !fresh.headers.get('content-type')?.includes('text/html')) return fresh;
+      } catch { /* use the installed source snapshot */ }
+    }
+    const saved = await active.match(event.request, { ignoreSearch: SHINE_SHELL_BUILD === 'source' });
+    if (saved) return saved;
+    for (const name of (await caches.keys()).filter(key => key.startsWith(SHINE_SHELL_PREFIX))) {
+      const older = await (await caches.open(name)).match(event.request);
+      if (older) return older;
+    }
+    return fetch(event.request);
+  })());
+});
 self.__shineStoppedCalls = self.__shineStoppedCalls || new Map();
 self.__shineDmPushQueues = self.__shineDmPushQueues || new Map();
 
@@ -26,6 +132,15 @@ self.addEventListener('message', (event) => {
   const data = event?.data || {};
   if (data.type === 'SKIP_WAITING') {
     self.skipWaiting();
+  } else if (data.type === 'SHINE_OFFLINE_STATUS') {
+    event.waitUntil((async () => {
+      const cache = await caches.open(SHINE_SHELL_CACHE);
+      if (data.build === SHINE_SHELL_BUILD && !await cache.match(SHINE_READY_KEY)) {
+        await prepareShell().catch(() => {});
+      }
+      event.ports?.[0]?.postMessage({ build: SHINE_SHELL_BUILD,
+        ready: Boolean(await cache.match(SHINE_READY_KEY)) });
+    })());
   } else if (data.type === 'SHINE_DM_READ') {
     event.waitUntil(clearDirectMessageNotification(data.toLogin, data.fromLogin, data.latestSeenVersionMs));
   }
@@ -186,11 +301,11 @@ async function clearDirectMessageNotification(toLogin, fromLogin, latestSeenVers
   });
 }
 
-async function showDirectMessageNotification(json, { skipFetch = false, onRealtimeEvent = () => {} } = {}) {
+async function showDirectMessageNotification(json, { livePreview = null, onRealtimeEvent = () => {} } = {}) {
   const toLogin = String(json.toLogin || '').trim();
   const fromLogin = String(json.fromLogin || '').trim();
   if (!fromLogin) return;
-  if (await isMutedDirectMessage(toLogin, fromLogin)) return;
+  const silent = await isMutedDirectMessage(toLogin, fromLogin);
   const tag = dmNotificationTag(toLogin, fromLogin);
   const initial = await queueDmAction(tag, async () => {
     const { cache, key, state } = await getDmPushState(tag);
@@ -218,15 +333,19 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
     if (!version && Number(state.unreadCount || 0) > count) count = Number(state.unreadCount);
     // Never let an older push overwrite a more recent visible notification.
     if (version && latestVersion > version) return;
-    if (messageKey && visible?.data?.messageKey === messageKey) return;
+    if (messageKey && visible?.data?.messageKey === messageKey) {
+      // A WS placeholder can arrive before push. Complete it without another alert.
+      if (!visible.data.previewPending) return;
+      return { title: visible.title, data: visible.data };
+    }
     const title = `Сообщение от ${fromLogin}`;
     const data = {
       kind: 'new_message', fromLogin, toLogin, messageKey,
       unreadCount: count, notificationVersionMs: version,
-      previewPending: !skipFetch && Boolean(messageKey),
+      previewPending: Boolean(messageKey),
     };
     await self.registration.showNotification(title, {
-      body: dmUnreadLabel(count), tag, renotify: true, silent: false, data,
+      body: dmUnreadLabel(count), tag, renotify: !silent, silent, data,
     });
     state.unreadCount = count;
     state.versionMs = Math.max(latestVersion, version);
@@ -250,10 +369,19 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
   try {
     if (await isDmPreviewHidden()) { trace('disabled'); return; }
     const session = await getDmPreviewSession();
-    const preview = await resolveDmPushPreview(json, onRealtimeEvent, trace);
+    let preview = await (livePreview || resolveDmPushPreview(json, onRealtimeEvent, trace));
+    if (!preview && !livePreview && steps.some(step =>
+      ['session_lock_busy', 'window_no_preview', 'window_timeout', 'ws_error', 'deadline', 'message_missing'].includes(step.stage))) {
+      await new Promise(resolve => setTimeout(resolve, 750));
+      const rows = await self.registration.getNotifications({ tag });
+      if (!rows.some(row => row.data?.previewPending && row.data.messageKey === initial.data.messageKey)
+          || (await getDmPreviewSession())?.sessionId !== session?.sessionId || await isDmPreviewHidden()) return;
+      trace('retry');
+      preview = await resolveDmPushPreview(json, onRealtimeEvent, trace);
+    }
     if (!preview) return;
     await queueDmAction(tag, async () => {
-      if (await isDmPreviewHidden() || await isMutedDirectMessage(toLogin, fromLogin)) {
+      if (await isDmPreviewHidden()) {
         trace('disabled_before_update'); return;
       }
       const current = await getDmPreviewSession();
@@ -266,7 +394,8 @@ async function showDirectMessageNotification(json, { skipFetch = false, onRealti
       const shown = await self.registration.getNotifications({ tag });
       if (!shown.some(row => row.data?.previewPending === true && row.data.messageKey === messageKey
           && Number(row.data.notificationVersionMs || 0) === version)) { trace('dismissed_or_replaced'); return; }
-      await self.registration.showNotification(initial.title, {
+      await self.registration.showNotification(initial.data.unreadCount > 1
+        ? initial.title + ' · ' + initial.data.unreadCount : initial.title, {
         body: preview, tag, renotify: false, silent: true,
         data: { ...initial.data, previewPending: false },
       });
@@ -305,10 +434,10 @@ function handlePushEvent(event) {
     event.waitUntil(Promise.all([
       (async () => {
         const live = [];
-        await showDirectMessageNotification(json, { onRealtimeEvent: (item) => {
+        await showDirectMessageNotification(json, { onRealtimeEvent: (item, preview) => {
           // Start delivery immediately: a call may expire during the 8s preview.
           // Never recursively open a second connection for these WS events.
-          if (item.kind === 'new_message') live.push(showDirectMessageNotification(item, { skipFetch: true }).catch(() => {}));
+          if (item.kind === 'new_message') live.push(showDirectMessageNotification(item, { livePreview: preview || Promise.resolve('') }).catch(() => {}));
           else {
             const pending = [];
             handlePushEvent({ data: { text: () => JSON.stringify(item) }, waitUntil: p => pending.push(p) });

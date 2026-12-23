@@ -2,6 +2,7 @@
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import os
+from http.client import HTTPConnection, HTTPException
 
 
 ROOT = Path(__file__).resolve().parents[1] / "shine-UI"
@@ -21,6 +22,25 @@ class SpaHandler(SimpleHTTPRequestHandler):
         super().end_headers()
 
     def do_GET(self):
+        backend = os.environ.get("SHINE_BACKEND_PORT")
+        if backend and self.path.startswith("/SHiNE/"):
+            conn = HTTPConnection("127.0.0.1", int(backend), timeout=10)
+            try:
+                conn.request("GET", self.path)
+                response = conn.getresponse()
+                if response.status != 204:
+                    body = response.read()
+                    self.send_response(response.status)
+                    self.send_header("Content-Type", response.getheader("Content-Type", "text/plain"))
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                    return
+            except (HTTPException, OSError):
+                self.send_error(503)
+                return
+            finally:
+                conn.close()
         file_path = Path(self.translate_path(self.path.split("?", 1)[0]))
         if file_path.exists() and file_path.is_file():
             return super().do_GET()

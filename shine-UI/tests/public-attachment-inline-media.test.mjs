@@ -56,7 +56,7 @@ function loadRenderer() {
     .replace(/^import .*;\s*$/gm, '')
     .replace(/^export /gm, '');
   const factory = new Function('t', 'th', 'formatNumber', 'openMediaViewer', 'buildArweaveDataUrl',
-    'validateArweaveTxId', 'validateSha256Hex', 'resolvePublicFileUrl', 'validatePublicPiecesRoot', 'confirmDialog', 'document', 'window', 'fetch', 'bindFileMedia', 'requestFile', 'fileEndpointPair', 'readFileBlob', 'verifyPublicAttachment',
+    'validateArweaveTxId', 'validateSha256Hex', 'resolvePublicFileUrl', 'validatePublicPiecesRoot', 'confirmDialog', 'document', 'window', 'fetch', 'bindFileMedia', 'requestFile', 'fileEndpointPair', 'readFileBlob', 'verifyPublicAttachment', 'cachedPublicBlob', 'loadPublicBlob',
     `${normalized}\nreturn { getAttachmentKind, isPotentiallyActiveAttachment, createAttachmentCarouselElement, parseMessageAttachments };`);
   const api = factory(
     (key) => key,
@@ -78,6 +78,7 @@ function loadRenderer() {
     async (url) => ({ url, value: new Blob() }),
     () => null,
     async () => new Blob(), async () => true,
+    async () => null, async (item, url, category) => { if (category === 'images') throw new Error('CORS'); return new Blob(); },
   );
   return { ...api, viewerCalls, warningCalls, navigations, downloads, setApproveWarning: (value) => { approveWarning = value; } };
 }

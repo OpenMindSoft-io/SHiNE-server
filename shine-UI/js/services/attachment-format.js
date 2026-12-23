@@ -1,5 +1,6 @@
 import { bytesToBase64Url, base64UrlToBytes, base58ToBytes } from './crypto-utils.js';
 import { encodePublicPiecesRoot } from './public-pieces-root.js';
+import { cachedPublicBlob, loadPublicBlob } from './public-file-cache.js';
 import { verifyPublicAttachment } from './file-preparation-service.js';
 
 function decodeDigest(value) {
@@ -8,7 +9,7 @@ function decodeDigest(value) {
   if (bytes.length !== 32 || bytesToBase64Url(bytes) !== value) throw new Error('Non-canonical digest');
   return bytes;
 }
-import { bindFileMedia, requestFile, readFileBlob, fileEndpointPair } from './file-transport.js';
+import { bindFileMedia, requestFile, fileEndpointPair } from './file-transport.js';
 import { t, th } from '../i18n/index.js';
 import { formatNumber } from '../i18n/format.js';
 import { openMediaViewer } from '../components/media-viewer.js';
@@ -327,14 +328,14 @@ function createFileCard({ item, url, messageTimestampMs, slide, warnOnOpen = fal
       if (!confirmed) return;
       if (!await available) return;
       // Public Arweave files are saved only after checking their declared digests.
-      if (!item.ar) { window.location.assign(url); return; }
+      if (!item.ar && !url.startsWith('blob:')) { window.location.assign(url); return; }
     }
-    if (!item.ar && !fileEndpointPair(url)) { window.open(url, '_blank', 'noopener,noreferrer'); return; }
+    if (!item.ar && !url.startsWith('blob:') && !fileEndpointPair(url)) { window.open(url, '_blank', 'noopener,noreferrer'); return; }
     if (downloading) return;
     downloading = true;
     card.setAttribute('aria-busy', 'true');
     try {
-      const { value: blob } = await requestFile(url, { consume: readFileBlob });
+      const blob = await loadPublicBlob(item, url, item.mm?.startsWith('audio/') ? 'audio' : 'documents');
       if (item.ar && !await verifyPublicAttachment(blob, item)) {
         window.alert(t('screens.arweave_attachment_manager.verify_error'));
         return;
@@ -359,7 +360,7 @@ function createFileCard({ item, url, messageTimestampMs, slide, warnOnOpen = fal
     event.preventDefault();
     openFile();
   });
-  const available = requestFile(url, { method: 'HEAD', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
+  const available = item.ar || url.startsWith('blob:') ? Promise.resolve(true) : requestFile(url, { method: 'HEAD', cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer' })
     .then((found) => { url = found.url; return true; })
     .catch(async () => {
       if (onLoadError && await onLoadError(url)) return false;
@@ -423,9 +424,22 @@ function createMediaSlide({ item, url, kind, messageTimestampMs, slide, onOpen, 
     img.referrerPolicy = 'no-referrer';
     bindImageLayout(img);
     let mounted = false;
-    bindFileMedia(img, url, { onError: handleError, onSource, isActive: () => {
+    const bind = source => bindFileMedia(img, source, { onError: handleError, onSource, isActive: () => {
       mounted ||= frame.isConnected; return !mounted || frame.isConnected;
     } });
+    if (!item.ar || url.startsWith('blob:')) bind(url);
+    else preparePublicVideoLazyLoad(img, async () => {
+      try {
+        const blob = await loadPublicBlob(item, url, 'images');
+        if (!frame.isConnected) return;
+        const local = URL.createObjectURL(blob);
+        registerAttachmentObjectUrl(frame, local);
+        bind(local);
+      } catch (error) {
+        if (error.message === 'Digest mismatch') handleError(url);
+        else if (frame.isConnected) bind(url);
+      }
+    });
     frame.append(img);
   } else {
     const video = document.createElement('video');
@@ -520,6 +534,8 @@ function registerAttachmentObjectUrl(owner, url) {
 }
 
 async function resolveAttachmentDisplayUrl(item, options = {}) {
+  const saved = await cachedPublicBlob(item);
+  if (saved) return { url: URL.createObjectURL(saved), objectUrl: true };
   if (item.ar) {
     return { url: buildArweaveDataUrl({ gateway: options.gateway, txId: item.ar }), objectUrl: false };
   }
@@ -586,7 +602,8 @@ export function createAttachmentCarouselElement(attachments = [], {
       slot.textContent = t('remaining.attachments.loading_file');
       wrap.append(slot);
       void resolveAttachmentDisplayUrl(item, options)
-        .then(({ url }) => {
+        .then(({ url, objectUrl }) => {
+          if (objectUrl) registerAttachmentObjectUrl(wrap, url);
           const kind = isPotentiallyActiveAttachment(item) ? 'file' : getAttachmentKind(item);
           const refresh = async (failedUrl) => {
             if (item.ar || !options.authorLogin || !item.pr) return null;

@@ -145,6 +145,7 @@ export function render({ navigate, chrome, route }) {
     let atomic;
     try {
       setBusy(true);
+      if (!authService.ws.isSessionReady()) throw new Error(t('storage.online'));
       atomic = toAtomicAmount(amountText, currency === 'SOL' ? 9 : 6);
       if (!state.session.login || !state.session.storagePwdInMemory) throw new Error('Не найдена авторизованная сессия SHiNE');
       if (currency === 'SOL' && atomic > BigInt(Number.MAX_SAFE_INTEGER)) throw new Error('Сумма SOL слишком большая');

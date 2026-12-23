@@ -55,3 +55,6 @@ freeRegistration.namespace=free
 freeRegistration.signerMode=local
 # Production with ESP32: freeRegistration.signerMode=external
 # freeRegistration.registrarSeedFile=/absolute/path/outside/repository.b64
+
+# Публичные HTML-страницы. При отключении прокси выдаёт обычный клиент.
+publicHtml.enabled=true

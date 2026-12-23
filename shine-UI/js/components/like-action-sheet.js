@@ -14,11 +14,11 @@ export function confirmLikeAction(options = {}) {
 }
 
 // Просмотр счётчиков не является действием в блокчейне и не спрашивает согласие.
-export function showLikeStatistics({ counts = {}, onViewList = null } = {}) {
-  return openLikeSheet({ counts, onViewList, readOnly: true });
+export function showLikeStatistics({ viewerShining = false, counts = {}, onViewList = null } = {}) {
+  return openLikeSheet({ viewerShining, counts, onViewList, readOnly: true });
 }
 
-function openLikeSheet({ liked = false, counts = {}, onViewList = null, readOnly = false } = {}) {
+function openLikeSheet({ viewerShining = false, liked = false, counts = {}, onViewList = null, readOnly = false } = {}) {
   return new Promise((resolve) => {
     let accepted = false;
     let confirming = false;
@@ -36,6 +36,7 @@ function openLikeSheet({ liked = false, counts = {}, onViewList = null, readOnly
       { label: t('dialogs.remaining.components.like_action_sheet.openlikesheet.vse_ofitsialnye'), count: official, type: 'official' },
       { label: t('dialogs.remaining.components.like_action_sheet.openlikesheet.vse_akkaunty'), count: all, type: 'all' },
     ];
+    if (!viewerShining && !readOnly) categories.shift();
     categories.forEach(({ label, count, type }) => {
       const item = document.createElement(onViewList ? 'button' : 'div');
       item.className = 'like-consent-count';
@@ -83,4 +84,20 @@ function openLikeSheet({ liked = false, counts = {}, onViewList = null, readOnly
       resolve(accepted);
     });
   });
+}
+
+
+// Счётчик сияющих открывает статистику отдельно от кнопки изменения реакции.
+export function attachShiningCounter(likeButton, statsButton) {
+  const count = likeButton.querySelector('.shining-count');
+  if (!count) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ui-button channel-action-item shining-stats';
+  button.append(count);
+  button.addEventListener('click', event => {
+    event.stopPropagation();
+    statsButton.click();
+  });
+  likeButton.before(button);
 }

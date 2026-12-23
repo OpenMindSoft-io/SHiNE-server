@@ -251,6 +251,7 @@ public final class JsonHandlerRegistry {
 
             // --- userSettings ---
             Map.entry("UpsertUserSetting",  new Net_UpsertUserSetting_Handler()),
+            Map.entry("DeleteUserSetting",  new Net_UpsertUserSetting_Handler()),
             Map.entry("GetUserSetting",     new Net_GetUserSetting_Handler()),
             Map.entry("ListUserSettings",   new Net_ListUserSettings_Handler()),
 
@@ -367,6 +368,7 @@ public final class JsonHandlerRegistry {
 
             // --- userSettings ---
             Map.entry("UpsertUserSetting",  Net_UpsertUserSetting_Request.class),
+            Map.entry("DeleteUserSetting",  Net_UpsertUserSetting_Request.class),
             Map.entry("GetUserSetting",     Net_GetUserSetting_Request.class),
             Map.entry("ListUserSettings",   Net_ListUserSettings_Request.class),
 

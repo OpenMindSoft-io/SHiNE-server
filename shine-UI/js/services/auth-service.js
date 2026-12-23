@@ -277,6 +277,21 @@ const DM_TYPE_CONVERSATION_DELETED_BY_RECIPIENT = 8;
 const DM_FORMAT_VERSION_MAJOR = 1;
 const DM_FORMAT_VERSION_MINOR = 0;
 const DM_MAX_ENCRYPTED_BODY_BYTES = 16384;
+// Заголовок профиля шифрования, ключ, IV, длина и тег GCM.
+const DM_MAX_PLAIN_BYTES = DM_MAX_ENCRYPTED_BODY_BYTES - 68;
+
+export function dmTextOverflow(text) {
+  const bytes = utf8Bytes(text);
+  if (bytes.length <= DM_MAX_PLAIN_BYTES) return 0;
+  // Отступаем до начала целого символа UTF-8, включая эмодзи на границе.
+  let end = bytes.length;
+  let count = 0;
+  while (end > DM_MAX_PLAIN_BYTES) {
+    do { end--; } while ((bytes[end] & 0xc0) === 0x80);
+    count++;
+  }
+  return count;
+}
 const DM_CRYPTO_METHOD_X25519_HKDF_AES_GCM = 1;
 const DM_CRYPTO_VERSION_1_0 = 0;
 const DM_HKDF_INFO = utf8Bytes('SHiNE_DM|1|0|X25519+HKDF-SHA256+AES-256-GCM');
@@ -1699,6 +1714,7 @@ export class AuthService {
   }
 
   async submitPreparedAddBlock({ login, storagePwd, blockchainName, blockNumber, prevBlockHash, event }) {
+    if (!this.ws.isSessionReady()) throw new Error(t('storage.block'));
     const ws = this.ws;
     const { protocolNamespace } = await this.getServerEnvironment();
     const generation = ws.connectionGeneration;
@@ -1818,6 +1834,7 @@ export class AuthService {
   }
 
   async addBlockSigned({ login, storagePwd, msgType, msgSubType, msgVersion = 1, bodyBytes, channelSlug = '', _skipHeaderEnsure = false }) {
+    if (!this.ws.isSessionReady()) throw new Error(t('storage.block'));
     const cleanLogin = (login || '').trim();
     if (!cleanLogin) throw new Error('Missing login for AddBlock');
     if (!storagePwd) throw new Error('Missing storagePwd for AddBlock signing');
@@ -2850,19 +2867,20 @@ export class AuthService {
   }
 
   async sendMessagePair({ incomingBlobB64, outgoingBlobB64 }) {
+    if (!this.ws.isSessionReady()) throw new Error('Для отправки сообщения нужно подключение к серверу');
     const body = { incomingBlobB64, outgoingBlobB64 };
-    const response = await this.ws.request('SendMessagePair', body);
+    const response = await this.ws.request('SendMessagePair', body, undefined, { existingOnly: true });
     if (response.status !== 200) throw opError('SendMessagePair', response);
     return response.payload || {};
   }
 
-  async sendDirectMessageRevision({
+  async prepareDirectMessage({
     login,
     toLogin,
     text = '',
     storagePwd,
-    timeMs,
-    nonce,
+    timeMs = Date.now(),
+    nonce = Math.floor(Math.random() * 0x100000000),
     revisionTimeMs = 0,
     reencryptedAtMs = 0,
   }) {
@@ -2880,18 +2898,31 @@ export class AuthService {
     if (!Number.isFinite(normalizedReencryptedAtMs) || normalizedReencryptedAtMs < 0) throw new Error('Некорректный reencryptedAtMs');
 
     const plainBytes = utf8Bytes(cleanText);
-    const targetUser = await this.getUser(cleanToLogin);
-    if (!targetUser?.exists || !String(targetUser?.clientKey || '').trim()) {
-      throw new Error('Не найден clientKey получателя');
+    if (plainBytes.length > DM_MAX_PLAIN_BYTES) {
+      throw new Error(t('screens.chat_view.too_long', { count: dmTextOverflow(cleanText) }));
     }
-    const secrets = await loadEncryptedUserSecrets(cleanFromLogin, storagePwd);
-    const senderPrivPkcs8 = String(secrets?.clientKey || '').trim();
-    if (!senderPrivPkcs8) throw new Error('Не найден приватный clientKey отправителя');
-    const senderPublicKeyB64 = await publicKeyB64FromPkcs8Ed25519(senderPrivPkcs8);
+    const targetUser = await this.getUser(cleanToLogin);
+    const recipientClientKeyB64 = String(targetUser?.clientKey || '').trim();
+    try {
+      if (!targetUser?.exists || base64ToBytes(recipientClientKeyB64).length !== 32) throw new Error('clientKey');
+    } catch (cause) {
+      throw Object.assign(new Error('Недоступен clientKey получателя', { cause }),
+        { permanent: true, code: 'DM_RECIPIENT_KEY' });
+    }
+    let senderPublicKeyB64;
+    try {
+      const secrets = await loadEncryptedUserSecrets(cleanFromLogin, storagePwd);
+      const senderPrivPkcs8 = String(secrets?.clientKey || '').trim();
+      if (!senderPrivPkcs8) throw new Error('clientKey');
+      senderPublicKeyB64 = await publicKeyB64FromPkcs8Ed25519(senderPrivPkcs8);
+    } catch (cause) {
+      throw Object.assign(new Error('Недоступен приватный clientKey отправителя', { cause }),
+        { permanent: true, code: 'DM_SENDER_KEY' });
+    }
 
     const incomingEncryptedBodyBytes = await buildDmEncryptedBodyBytes({
       plainBytes,
-      recipientClientKeyB64: String(targetUser.clientKey || '').trim(),
+      recipientClientKeyB64,
     });
     const outgoingEncryptedBodyBytes = await buildDmEncryptedBodyBytes({
       plainBytes,
@@ -2923,16 +2954,25 @@ export class AuthService {
       bodyBytes: outgoingEncryptedBodyBytes,
     });
 
-    const payload = await this.sendMessagePair({
+    return {
       incomingBlobB64: bytesToBase64(incomingBlock),
       outgoingBlobB64: bytesToBase64(outgoingBlock),
-    });
-    return {
-      ...payload,
-      localIncomingBlobB64: bytesToBase64(incomingBlock),
-      localOutgoingBlobB64: bytesToBase64(outgoingBlock),
       localBaseKey: dmBaseKey({ toLogin: cleanToLogin, fromLogin: cleanFromLogin, timeMs: normalizedTimeMs, nonce: normalizedNonce }),
     };
+  }
+
+  async sendPreparedDirectMessage(pair) {
+    const payload = await this.sendMessagePair(pair);
+    return {
+      ...payload,
+      localIncomingBlobB64: pair.incomingBlobB64,
+      localOutgoingBlobB64: pair.outgoingBlobB64,
+      localBaseKey: pair.localBaseKey,
+    };
+  }
+
+  async sendDirectMessageRevision(options) {
+    return this.sendPreparedDirectMessage(await this.prepareDirectMessage(options));
   }
 
   async sendDirectMessage({ login, toLogin, text, storagePwd }) {
@@ -2943,9 +2983,6 @@ export class AuthService {
       toLogin,
       text: cleanText,
       storagePwd,
-      timeMs: Date.now(),
-      nonce: Math.floor(Math.random() * 0x100000000),
-      revisionTimeMs: 0,
     });
   }
 
@@ -3283,11 +3320,11 @@ export class AuthService {
     return response.payload || {};
   }
 
-  async listUserSettings(login) {
+  async listUserSettings(login, settingsHash = '') {
     const cleanLogin = String(login || '').trim();
     if (!cleanLogin) throw new Error('Не передан login');
 
-    const response = await this.ws.request('ListUserSettings', { login: cleanLogin });
+    const response = await this.ws.request('ListUserSettings', { login: cleanLogin, settings_hash: settingsHash });
     if (response.status !== 200) throw opError('ListUserSettings', response);
     return response.payload || {};
   }
@@ -3341,7 +3378,31 @@ export class AuthService {
     return response.payload || {};
   }
 
+  async verifyUserSettings(login, storagePwd, rows, expectedHash) {
+    const secrets = await loadEncryptedUserSecrets(login, storagePwd);
+    const clientKey = await publicKeyB64FromPkcs8Ed25519(secrets.clientKey);
+    const key = await crypto.subtle.importKey('raw', base64ToBytes(clientKey), 'Ed25519', false, ['verify']);
+    const utf8 = new TextEncoder();
+    for (const row of rows) {
+      const message = 'SHiNe/UserSettings:' + [
+        escapeUserSettingPart(row.login), row.setting_type, escapeUserSettingPart(row.setting_key),
+        row.time_ms, escapeUserSettingPart(row.value_text), row.value_num,
+      ].join('|');
+      if (row.login.toLowerCase() !== login.toLowerCase() || row.client_key !== clientKey ||
+          !await crypto.subtle.verify('Ed25519', key, base64ToBytes(row.signature), utf8.encode(message))) {
+        throw new Error('Invalid settings signature');
+      }
+    }
+    const signatures = rows.map(row => row.signature + '\n').sort().join('');
+    const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', utf8.encode(signatures)));
+    if (Array.from(digest, b => b.toString(16).padStart(2, '0')).join('') !== expectedHash) {
+      throw new Error('Invalid settings hash');
+    }
+  }
+
   async upsertUserSetting({
+    baseSignature,
+    deleting = false,
     login,
     settingType,
     settingKey,
@@ -3377,7 +3438,9 @@ export class AuthService {
     ].join('|');
     const signature = await signBase64(privateKey, preimage);
 
-    const response = await this.ws.request('UpsertUserSetting', {
+    const op = deleting ? 'DeleteUserSetting' : 'UpsertUserSetting';
+    const response = await this.ws.request(op, {
+      base_signature: baseSignature,
       login: cleanLogin,
       setting_type: Math.trunc(cleanSettingType),
       setting_key: cleanSettingKey,
@@ -3387,7 +3450,7 @@ export class AuthService {
       client_key: clientKey,
       signature,
     });
-    if (response.status !== 200) throw opError('UpsertUserSetting', response);
+    if (response.status !== 200) throw opError(op, response);
     return response.payload || {};
   }
 

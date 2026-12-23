@@ -7,7 +7,10 @@ export const sameDmLogin = (a, b) => !!normalize(a) && normalize(a) === normaliz
 export function dmPreviewText(raw) {
   const parsed = parseDmTechBlocks(raw);
   if (parsed.callSummary || /^<(?:SHiNE|S):/u.test(parsed.visibleText)) return '';
-  const text = parsed.visibleText.trim();
+  const file = parsed.fileAttachment;
+  const icon = !file ? '' : file.kind === 'voice' ? '🎙️' : file.mime?.startsWith('image/') ? '📷'
+    : file.mime?.startsWith('video/') ? '🎥' : '📎';
+  const text = [icon, parsed.displayText.trim() || file?.name].filter(Boolean).join(' ');
   const chars = Array.from(text);
   return chars.slice(0, 240).join('') + (chars.length > 240 ? '…' : '');
 }
@@ -39,5 +42,15 @@ export async function fetchDmPreview({ auth, payload, login, storagePwd, getDire
   const decrypted = await auth.decryptSignedMessageContent({ parsed, login, storagePwd });
   const preview = dmPreviewText(decrypted.text);
   trace(preview ? 'decrypt_ready' : 'no_displayable_text');
-  return preview;
+  if (!preview || !(payload.unreadCount > 1)) return preview;
+  const previous = result.messages.filter(row => {
+    const other = dmPreviewTarget({ ...payload, messageKey: row.messageKey }, login);
+    return other && other.beforeTimeMs < target.beforeTimeMs && !Number(row.readAtMs) && row.blobB64;
+  }).sort((a,b) => Number(b.messageKey.split('|')[2]) - Number(a.messageKey.split('|')[2]))
+    .slice(0, Math.min(2, payload.unreadCount - 1));
+  const older = await Promise.all(previous.reverse().map(row => fetchDmPreview({
+    auth, login, storagePwd, payload: { ...payload, messageKey: row.messageKey, unreadCount: 1 },
+    getDirectMessages: async () => ({ messages: [row] }),
+  }).catch(() => '')));
+  return [...older, preview].filter(Boolean).join('\n');
 }

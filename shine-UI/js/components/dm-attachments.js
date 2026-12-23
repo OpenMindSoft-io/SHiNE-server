@@ -1,3 +1,4 @@
+import { dmCacheKey } from '../services/file-cache.js';
 import { t } from '../i18n/index.js';
 // Вложения личных сообщений: превью картинок и видео после расшифровки и карточка файла со «Скачать».
 // Общие для ленты чата и экрана «Медиа и файлы».
@@ -28,7 +29,7 @@ export function isDmInlineMedia(attachment) {
 // и без кэша картинка расшифровывалась бы и мигала заново.
 export function resolveDmMediaUrl(attachment) {
   if (isDmFileExpired(attachment)) return Promise.reject(new Error('DM_FILE_EXPIRED'));
-  const key = String(attachment?.id || attachment?.url || '');
+  const key = dmCacheKey(attachment?.id || attachment?.url) || attachment;
   let pending = dmMediaBlobs.get(key);
   if (!pending) {
     const ext = String(attachment?.name || '').split('.').pop().toLowerCase();

@@ -26,6 +26,10 @@ public class Net_ListUserSettings_Handler implements JsonMessageHandler {
     @Override
     public Net_Response handle(Net_Request baseRequest, ConnectionContext ctx) {
         Net_ListUserSettings_Request req = (Net_ListUserSettings_Request) baseRequest;
+        if (ctx == null || !ctx.isAuthenticatedUser() || ctx.isRemoteAuthenticatedUser()
+                || ctx.getLogin() == null || !ctx.getLogin().equalsIgnoreCase(req.getLogin())) {
+            return NetExceptionResponseFactory.error(req, 403, "FORBIDDEN", "Требуется сеанс владельца");
+        }
         if (req.getLogin() == null || req.getLogin().isBlank()) {
             return NetExceptionResponseFactory.error(req, WireCodes.Status.BAD_REQUEST, "BAD_FIELDS", "Некорректные поля: login");
         }
@@ -39,6 +43,8 @@ public class Net_ListUserSettings_Handler implements JsonMessageHandler {
 
             List<UserSettingEntry> entries = UserSettingsDAO.getInstance().getByLogin(c, login);
             List<Net_ListUserSettings_Response.Item> items = new ArrayList<>();
+            String hash = SettingsSnapshot.hash(entries);
+            if (hash.equals(req.getSettings_hash())) entries = List.of();
             for (UserSettingEntry e : entries) {
                 Net_ListUserSettings_Response.Item item = new Net_ListUserSettings_Response.Item();
                 item.setLogin(e.getLogin());
@@ -57,6 +63,7 @@ public class Net_ListUserSettings_Handler implements JsonMessageHandler {
             resp.setRequestId(req.getRequestId());
             resp.setStatus(WireCodes.Status.OK);
             resp.setLogin(user.getLogin());
+            resp.setSettings_hash(hash);
             resp.setSettings(items);
             return resp;
         } catch (Exception e) {

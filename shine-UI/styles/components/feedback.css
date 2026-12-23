@@ -180,3 +180,45 @@
   .loading-state { animation: none; opacity: 1; }
   .toast { transition: none; transform: none; }
 }
+
+.dm-banners {
+  position: fixed;
+  inset: calc(env(safe-area-inset-top, 0px) + 10px) 0 auto;
+  margin-inline: auto;
+  width: min(440px, 94vw);
+  z-index: 1100;
+  display: grid;
+  gap: 8px;
+  pointer-events: none;
+}
+.dm-banner {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  text-align: start;
+  font: inherit;
+  font-size: var(--text-sm);
+  padding: 12px;
+  gap: 12px;
+  background: var(--surface-raised);
+  color: var(--text-primary);
+  border: 1px solid var(--border-subtle);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: pan-y;
+}
+.dm-banner > span > * {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dm-banner > b { color: var(--accent); }
+@media (prefers-reduced-motion: no-preference) {
+  .dm-banner { animation: dm-enter .18s ease-out; }
+}
+@keyframes dm-enter {
+  from { opacity: 0; transform: translateY(-12px); }
+}

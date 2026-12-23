@@ -335,7 +335,7 @@ public final class ServerConnectionPool implements AutoCloseable {
                 if (readiness == null || readiness.isDone()) startConnectLocked();
                 localReady = readiness;
             }
-            localReady.get(connectAndHelloTimeoutSeconds(), TimeUnit.SECONDS);
+            localReady.get(connectTimeoutSeconds(), TimeUnit.SECONDS);
         }
 
         private void startConnectLocked() {
@@ -349,21 +349,17 @@ public final class ServerConnectionPool implements AutoCloseable {
             http.newWebSocketBuilder()
                     .connectTimeout(Duration.ofSeconds(6))
                     .buildAsync(URI.create(wsUrl), listener)
-                    .thenCompose(ws -> {
+                    .thenAccept(ws -> {
                         if (generation.get() != currentGeneration) {
                             try { ws.abort(); } catch (Exception ignored) {}
-                            return CompletableFuture.failedFuture(new IllegalStateException("Superseded server connection"));
+                            throw new IllegalStateException("Superseded server connection");
                         }
                         webSocket = ws;
-                        // ServerHello остался от прежней схемы обмена возможностями.
-                        // Для доставки личных сообщений он не нужен: обработчики проверяют
-                        // подпись пользователя. Сам пул пока ждёт успешного ответа.
-                        return sendServerHello(ws);
                     })
                     .whenComplete((ignored, error) -> {
                         if (error != null) {
                             ready.completeExceptionally(unwrap(error));
-                            invalidateConnection(currentGeneration, "connect_or_hello_failed", error);
+                            invalidateConnection(currentGeneration, "connect_failed", error);
                             return;
                         }
                         if (generation.get() != currentGeneration) {
@@ -380,40 +376,6 @@ public final class ServerConnectionPool implements AutoCloseable {
                         ready.complete(null);
                         log.info("Server pool connected: server={} url={}", serverLogin, wsUrl);
                     });
-        }
-
-        private CompletableFuture<Void> sendServerHello(WebSocket ws) {
-            try {
-                String ownLogin = normalizeLogin(AppConfig.getInstance().getParam(SERVER_LOGIN_CONFIG));
-                if (ownLogin == null) ownLogin = "unconfigured-server";
-                String requestId = "server-hello-" + UUID.randomUUID();
-                CompletableFuture<JsonNode> response = new CompletableFuture<>();
-                pending.put(requestId, response);
-                String json = """
-                    {
-                      "op":"ServerHello",
-                      "requestId":%s,
-                      "payload":{
-                        "serverLogin":%s,
-                        "protocolVersion":1,
-                        "capabilities":["dm-sync","settings-sync","block-sync","connection-pool"]
-                      }
-                    }
-                    """.formatted(
-                        MAPPER.writeValueAsString(requestId),
-                        MAPPER.writeValueAsString(ownLogin));
-                lastActivityAtMs = System.currentTimeMillis();
-                ws.sendText(json, true).whenComplete((ignored, error) -> {
-                    if (error != null) {
-                        pending.remove(requestId);
-                        response.completeExceptionally(error);
-                    }
-                });
-                return response.orTimeout(requestTimeoutSeconds(), TimeUnit.SECONDS)
-                        .thenAccept(node -> ensureOk("ServerHello", node));
-            } catch (Exception e) {
-                return CompletableFuture.failedFuture(e);
-            }
         }
 
         private CompletableFuture<JsonNode> sendTemplate(String jsonTemplate) throws Exception {
@@ -507,7 +469,7 @@ public final class ServerConnectionPool implements AutoCloseable {
                         ensureConnectedBlocking();
                     } catch (Exception e) {
                         lastError = compactError(e);
-                        // Ошибка connect/ServerHello сама инвалидирует поколение и планирует reconnect.
+                        // Ошибка connect сама инвалидирует поколение и планирует reconnect.
                         // Здесь второй schedule дал бы двойной рост backoff для одной попытки.
                     }
                 });
@@ -685,14 +647,6 @@ public final class ServerConnectionPool implements AutoCloseable {
         return normalized.isEmpty() ? null : normalized;
     }
 
-    private static void ensureOk(String op, JsonNode response) {
-        int status = response == null ? 500 : response.path("status").asInt(500);
-        if (status >= 200 && status < 300) return;
-        String code = response == null ? "EMPTY_RESPONSE" : response.path("code").asText("");
-        if (code.isBlank() && response != null) code = response.path("error").asText("");
-        throw new IllegalStateException(op + " failed: status=" + status + " code=" + code);
-    }
-
     private static String fillRequestId(String template, String requestIdJson) {
         int marker = template.indexOf("%s");
         if (marker < 0) throw new IllegalArgumentException("JSON template has no requestId marker");
@@ -723,7 +677,7 @@ public final class ServerConnectionPool implements AutoCloseable {
         return configLong("server.pool.requestTimeoutSeconds", 12L, 3L, 120L);
     }
 
-    private static long connectAndHelloTimeoutSeconds() {
+    private static long connectTimeoutSeconds() {
         return configLong("server.pool.connectTimeoutSeconds", 15L, 5L, 120L);
     }
 

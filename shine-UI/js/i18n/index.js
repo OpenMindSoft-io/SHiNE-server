@@ -83,9 +83,15 @@ function assetUrl(path) {
 }
 
 async function readJson(path) {
-  const response = await fetch(assetUrl(path), { cache: 'default' });
-  if (!response.ok) throw new Error(`i18n: ${path}: HTTP ${response.status}`);
-  return response.json();
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(assetUrl(path), { cache: 'default', signal: controller.signal });
+    if (!response.ok) throw new Error(`i18n: ${path}: HTTP ${response.status}`);
+    return response.json();
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function validateManifest(raw) {

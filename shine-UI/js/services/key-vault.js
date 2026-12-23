@@ -1,4 +1,5 @@
 import { t } from '../i18n/index.js';
+import { clearOfflineSessions } from './offline-session.js';
 import {
   decryptJsonWithStoragePwd,
   encryptJsonWithStoragePwd,
@@ -223,6 +224,7 @@ export async function loadSessionMaterial(login, sessionId = '') {
 }
 
 export async function clearClientAuthData() {
+  await clearOfflineSessions().catch(() => {});
   memorySecrets.clear();
   memorySessions.clear();
   deleteFallbackRows(FALLBACK_SECRETS_KEY);

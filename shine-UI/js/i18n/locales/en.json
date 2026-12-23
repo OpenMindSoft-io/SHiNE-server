@@ -1,4 +1,51 @@
 {
+  "dm_contact": {
+    "copied": "Login copied",
+    "title": "Contact",
+    "card": "SHiNE contact",
+    "search": "Search by name or login",
+    "empty": "No matching connections",
+    "error": "Could not load connections",
+    "send": "Send",
+    "profile": "View profile",
+    "links": "View connections",
+    "chat": "Send message",
+    "add": "Add connection",
+    "manage": "Manage connection",
+    "copy": "Copy login",
+    "forward": "Forward contact",
+    "delete": "Delete message",
+    "close": "Close friends",
+    "friend": "Friends",
+    "contact": "Contacts",
+    "family": "Family",
+    "back": "Back",
+    "loading": "Loading…"
+  },
+  "storage": {
+    "title": "Local storage",
+    "limit": "File cache limit",
+    "used": "File cache uses {size}",
+    "gb": "{value} GB",
+    "hint": "The limit does not reserve space. Older files are removed first. Your browser may free up space sooner.",
+    "quota": "Estimated site quota · {size}",
+    "clear": "Clear file cache",
+    "confirm": "Cached files will no longer be available offline. Your history, keys and outgoing messages will stay on this device.",
+    "queue": "Queued messages · {count}. Attachments stored separately · {size}.",
+    "images": "Photos",
+    "videos": "Videos",
+    "audio": "Audio",
+    "documents": "Documents",
+    "private": "Private files",
+    "avatars": "Avatars",
+    "error": "Could not update local storage. Check available space.",
+    "queued": "Waiting to send",
+    "sending": "Sending…",
+    "failed": "Sending not confirmed",
+    "retry": "Retry sending",
+    "online": "This action requires a server connection.",
+    "block": "Adding a blockchain entry requires up-to-date data. Connect to the server and try again."
+  },
   "alpha_notice": {
     "title": "Important update about SHiNE",
     "text": "SHiNE is in alpha testing. Testing has shown that we need to improve the blockchain format. We expect to prepare these changes within the next few days.\n\nAfter the transition, previously published blockchain posts will likely no longer be accessible in the app.\n\nYour existing registered accounts and private messages will remain available.\n\nWe apologize for the inconvenience and appreciate your understanding. We will let you know when the changes are ready.",
@@ -187,6 +234,14 @@
       }
     },
     "modals": {
+      "dm_attachments": {
+        "title": "Attach",
+        "gallery": "Gallery",
+        "photo": "Take photo",
+        "video": "Record video",
+        "unavailable": "Preview unavailable. Try the system camera.",
+        "caption": "Add a caption"
+      },
       "like_action_sheet": {
         "label_003": "Close",
         "label_004": "Remove my like",
@@ -1296,9 +1351,11 @@
     },
     "dm_mute_menu": {
       "text_001": "Unmute",
-      "text_002": "Muted",
-      "text_003": "Notifications included",
-      "text_004": "Notifications from this chat are off",
+      "text_002": "Mute",
+      "text_003": "Sound on",
+      "text_004": "Sound off",
+      "pin_limit": "You can pin up to 5 chats",
+      "sync_error": "Could not sync chat settings",
       "text_005": "No sound {value1}",
       "text_006": "Notifications disabled by {value1}",
       "text_011": "Forever",
@@ -2357,6 +2414,9 @@
       "channels_empty": "This user has no channels or subscriptions yet."
     },
     "chat_view": {
+      "offline_edit_unavailable": "Connect to the server to edit a message.",
+      "offline_file_unavailable": "Connect to the server to send a file.",
+      "offline_cancel": "Cancel sending",
       "security_notice": {
         "title": "Private chat security",
         "zero_knowledge_label": "Zero-Knowledge Architecture:",
@@ -2376,6 +2436,7 @@
         "preview_play": "Play recording",
         "preview_pause": "Pause playback",
         "preview_seek": "Seek in the recording",
+        "interrupted": "Microphone unavailable. Recording paused. You can play or send what was recorded.",
         "preview_error": "Couldn't play the recording. You can still send or delete it.",
         "pause_playback": "Pause voice message"
       },
@@ -2388,6 +2449,17 @@
       "text_029": "Send",
       "text_030": "Stop recording and send voice message",
       "text_031": "Encrypting and sending voice message",
+      "too_long": "Message too long. Characters to remove from the end — {count}.",
+      "discard_attempt": "Cancel sending",
+      "upload_progress": "Uploading {value1}%",
+      "outbox_changed": "This message is being sent or has changed. Check the chat.",
+      "outbox_waiting": "Queued for sending",
+      "outbox_recipient_key": "Recipient key unavailable. Check the recipient and retry.",
+      "outbox_sender_key": "Your key is unavailable. Sign in again and retry.",
+      "outbox_storage": "Could not save this message on your device. Check available space and storage permissions.",
+      "too_large_file": "Each file must be 500 MiB or smaller.",
+      "unconfirmed": "Sending hasn't been confirmed.",
+      "edit_unconfirmed": "Edit hasn't been confirmed.",
       "text_033": "Retry",
       "text_035": "Retry",
       "text_036": "File",
@@ -3729,7 +3801,13 @@
       "text_004": "Sign up",
       "text_005": "Entry settings",
       "text_002": "SHiNE logo",
-      "text_001": "Start"
+      "text_001": "Start",
+      "install_guide_button": "How to install SHiNE",
+      "install_guide_title": "Install SHiNE as an app",
+      "install_guide_text": "SHiNE is currently in testing. For more reliable use, we recommend opening it in Chrome and installing it as a web app. You can then launch SHiNE from your desktop or home screen.\n\nAndroid: open SHiNE in Chrome → menu ⋮ → Install app → confirm.\n\nComputer: open SHiNE in Chrome → select the install icon in the address bar. If it is not shown: menu ⋮ → Cast, save, and share → Install page as app.\n\niPhone and iPad: in Chrome, tap Share → Add to Home Screen → Add.",
+      "install_now": "Install SHiNE",
+      "got_it": "Got it",
+      "close": "Close"
     },
     "login_camera_view": {
       "text_002": "Back",
@@ -4547,7 +4625,7 @@
       "server_heading": "About this server",
       "network_membership": "This server is part of the SHiNE network.",
       "owner_label": "This server is owned by:",
-      "software_description": "SHiNE — 0.9 Alpha\nServer and software version: 0.9 Alpha\n\nSHiNE is in alpha testing and active development.\n\nProtocol\n• The basic SHiNE protocol has been established.\n• The core user blockchain functions are implemented and operational.\n• SHiNE DAO has been launched:\nhttps://v2.realms.today/dao/FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K/\n\nServer\n• The core server functionality is implemented and operational for a small number of users.\n• Scaling will require further optimization of the server software.\n\nClient application\n• The core functionality is implemented and in alpha testing.\n• The user interface and visual design are under development.\n• Audio and video calls operate in a limited mode."
+      "software_description": "SHiNE — 0.9 Alpha\nServer and software version: 0.9 Alpha\n\nSHiNE is in alpha testing and active development.\n\nProtocol\n• The basic SHiNE protocol is published at:\nhttps://github.com/SHiNE-DAO/SHiNE-protocol\n• The core user blockchain functions are implemented and operational.\n• SHiNE DAO develops the protocol:\nhttps://v2.realms.today/dao/FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K/\n\nServer\n• The core server functionality is implemented and operational for a small number of users.\n• Scaling will require further optimization of the server software.\n\nClient application\n• The core functionality is implemented and in alpha testing.\n• The user interface and visual design are under development.\n• Audio and video calls operate in a limited mode.\n• SHiNE is an open source application. Client and server source code:\nhttps://github.com/OpenMindSoft-io/SHiNE-server"
     },
     "registration_licenses": {
       "title": "Licensing public materials",
@@ -4650,6 +4728,10 @@
     "dm_unread_few": "{count} unread messages"
   },
   "remaining": {
+    "offline_shell": {
+      "ready": "The app is saved for offline use.",
+      "failed": "Offline setup could not finish. Keep the app open while connected to the internet and try again."
+    },
     "share": {
       "error_session": "Session changed. Sending cancelled.",
       "choose": "Choose recipient",

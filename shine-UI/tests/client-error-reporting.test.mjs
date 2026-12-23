@@ -111,7 +111,7 @@ test('ClientErrorLog подтверждается по payload.accepted, а не
 });
 
 test('BOOT ERROR отключает аварийную плашку после подключения штатного обработчика', () => {
-  const index = read('../index.html');
+  const index = read('../app/boot-errors.js');
   const app = read('../js/app.js');
   assert.match(app, /window\.__SHINE_APP_ERROR_HANDLERS_READY__ = true;/);
   const handlers = [...index.matchAll(/window\.addEventListener\('(error|unhandledrejection)', \(e\) => \{\s*([\s\S]*?)\n        \}\);/g)];
@@ -123,7 +123,7 @@ test('BOOT ERROR отключает аварийную плашку после �
 
 
 test('аварийный экран нейтральный, с причиной, источником и кнопкой перезагрузки', () => {
-  const index = read('../index.html');
+  const index = read('../app/boot-errors.js');
   assert.match(index, /Не удалось запустить SHiNE/);
   assert.match(index, /Причина: \$/);
   assert.match(index, /Источник: \$/);
@@ -137,7 +137,7 @@ test('аварийный экран нейтральный, с причиной,
 });
 
 test('аварийный экран не показывает stack и произвольный текст исключения', () => {
-  const index = read('../index.html');
+  const index = read('../app/boot-errors.js');
   const match = index.match(/const updateBootOverlay = \(\) => \{([\s\S]*?)\n        \};/);
   assert.ok(match, 'есть функция обновления аварийного экрана');
   assert.doesNotMatch(match[1], /\.stack|state\.message\s*;/);
@@ -147,7 +147,7 @@ test('аварийный экран не показывает stack и прои�
 
 test('BOOT ERROR показывает краткую причину без приватного текста и позволяет перезагрузить страницу', async () => {
   const { runInNewContext } = await import('node:vm');
-  const index = read('../index.html');
+  const index = read('../app/boot-errors.js');
   const match = index.match(/\(function attachBootErrorOverlay\(\) \{[\s\S]*?\}\(\)\);/);
   assert.ok(match, 'загрузочный обработчик найден');
   class FakeElement {

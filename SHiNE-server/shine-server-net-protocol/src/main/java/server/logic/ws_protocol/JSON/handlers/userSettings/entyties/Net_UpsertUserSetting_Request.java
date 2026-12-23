@@ -4,6 +4,9 @@ import server.logic.ws_protocol.JSON.entyties.Net_Request;
 
 public class Net_UpsertUserSetting_Request extends Net_Request {
     private String login;
+    private String base_signature;
+    public String getBase_signature() { return base_signature; }
+    public void setBase_signature(String value) { base_signature = value; }
     private Integer setting_type;
     private String setting_key;
     private Long time_ms;

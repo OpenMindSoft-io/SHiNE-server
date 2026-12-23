@@ -1,6 +1,7 @@
 // Последние загруженные данные экранов каналов и обсуждений – только в памяти вкладки.
 // При возврате на экран он сразу рисуется из кэша, а свежие данные подтягиваются тихо.
 import { state } from '../state.js';
+import { readOfflineData, writeOfflineData, deleteOfflineData } from './offline-data-store.js';
 
 const MAX_ENTRIES = 60;
 const entries = new Map();
@@ -19,11 +20,25 @@ export function readPageData(kind, key) {
   return entry;
 }
 
+export async function hydratePageData(kind, key) {
+  if (!state.session.isAuthorized) return null;
+  const id = fullKey(kind, key);
+  if (entries.has(id)) return readPageData(kind, key);
+  try {
+    const stored = await readOfflineData(`page|${id}`);
+    if (stored?.schema !== 1 || !stored?.data) return null;
+    const entry = stored.data;
+    entries.set(id, entry);
+    return entry;
+  } catch { return null; }
+}
+
 export function writePageData(kind, key, data) {
   const id = fullKey(kind, key);
   const signature = safeSignature(data);
   entries.delete(id);
   entries.set(id, { data, signature, savedAt: Date.now() });
+  void writeOfflineData(`page|${id}`, entries.get(id)).catch(() => {});
   while (entries.size > MAX_ENTRIES) entries.delete(entries.keys().next().value);
   return signature;
 }
@@ -34,7 +49,9 @@ export function pageDataAge(kind, key) {
 }
 
 export function dropPageData(kind, key) {
-  entries.delete(fullKey(kind, key));
+  const id = fullKey(kind, key);
+  entries.delete(id);
+  void deleteOfflineData(`page|${id}`).catch(() => {});
 }
 
 // Подпись нужна, чтобы не перерисовывать экран, если сервер вернул то же самое.

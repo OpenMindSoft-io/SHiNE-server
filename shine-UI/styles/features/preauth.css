@@ -73,6 +73,13 @@
   font-weight: var(--weight-bold);
 }
 
+.auth-screen--welcome .shine-actions > .start-install-guide {
+  height: 44px;
+  min-height: 44px;
+  font-size: var(--text-md);
+}
+.auth-screen--welcome .shine-actions > .start-install-guide[hidden] { display: none; }
+
 .auth-screen--welcome :is(.start-language-link, .start-settings-link) {
   min-height: var(--control-height);
   border: 0;

@@ -1,6 +1,6 @@
 import { t } from '../i18n/index.js';
 import { formatNumber } from '../i18n/format.js';
-import { confirmSolanaTransactionHttp, sendAndConfirmSolanaHttp } from './solana-rpc-gateway.js';
+import { requireWalletConnection, confirmSolanaTransactionHttp, sendAndConfirmSolanaHttp } from './solana-rpc-gateway.js';
 import { extractEd25519Seed32FromStoredValue } from './client-key-utils.js';
 import { base64ToBytes } from './crypto-utils.js';
 import { loadEncryptedUserSecrets } from './key-vault.js';
@@ -353,6 +353,7 @@ export async function transferAllSol({ endpoint, fromKeypair, toAddress }) {
     lamports: transferLamports,
   }));
   tx.sign(fromKeypair);
+  requireWalletConnection();
   const signature = await conn.sendRawTransaction(tx.serialize(), { skipPreflight: false });
   await confirmSolanaTransactionHttp(conn, signature, { lastValidBlockHeight: latest.lastValidBlockHeight });
   return {

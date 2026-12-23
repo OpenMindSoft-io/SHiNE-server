@@ -183,3 +183,32 @@ test('deadline aborts the temporary socket and releases lock; existing-only page
   await assert.rejects(client.request('GetDirectMessages', {}, 10, { existingOnly: true }));
   assert.equal(sockets.length, count);
 });
+
+test('ten unread messages use one history request and decrypt only the last three', async () => {
+  const messages = Array.from({ length: 10 }, (_, index) => {
+    const key = messageKey.replace(String(timeMs), String(timeMs - index));
+    return { messageKey: key, blobB64: key };
+  });
+  const calls = [];
+  let requests = 0;
+  const preview = await fetchDmPreview({
+    payload: { ...payload, unreadCount: 10 }, login: toLogin, storagePwd,
+    getDirectMessages: async () => { requests++; return { messages }; },
+    auth: {
+      parseSignedMessageBlob: key => ({ messageKey: key, messageType: 1, fromLogin, toLogin }),
+      decryptSignedMessageContent: async ({ parsed }) => {
+        calls.push(parsed.messageKey);
+        return { text: String(10 - messages.findIndex(row => row.messageKey === parsed.messageKey)) };
+      },
+    },
+  });
+  assert.equal(preview, '8\n9\n10');
+  assert.equal(requests, 1);
+  assert.equal(calls.length, 3);
+});
+
+test('a responsive second tab can supply the preview while the first is frozen', async () => {
+  pages = [{ focused: true, postMessage() {} },
+    { focused: false, postMessage(_, [port]) { port.postMessage({ text }); } }];
+  try { assert.equal(await resolveDmPushPreview(payload), text); } finally { pages = []; }
+});

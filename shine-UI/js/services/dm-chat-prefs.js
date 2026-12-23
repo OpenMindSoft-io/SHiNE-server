@@ -1,9 +1,20 @@
 import { formatDate, formatTime } from '../i18n/format.js';
 // Настройки личных чатов на этом устройстве: «без звука» (навсегда или до срока), «закреплён» и фон чата.
-// Сервер про них не знает: хранятся в localStorage отдельно для каждого аккаунта.
+// Фон локальный. Закрепления и звук синхронизируются через сервер доступа.
 // Список «без звука» дублируется в Cache Storage, чтобы его видел service worker:
-// push о новом сообщении от такого собеседника не показывается, пока приложение закрыто.
+// push о новом сообщении от такого собеседника показывается без звука, пока приложение закрыто.
 import { normalizeDmChatId, state } from '../state.js';
+
+export const PIN_LIMIT = 5;
+export const DM_PREF_CHANGE = 'shine-dm-pref-change';
+
+export function applyDmSettings(pinned, muted) {
+  const prefs = readPrefs();
+  prefs.pinned = pinned;
+  prefs.muted = muted;
+  prefs.mutedUntil = Object.create(null);
+  writePrefs(prefs);
+}
 
 const STORAGE_PREFIX = 'shine-dm-chat-prefs-v1:';
 const SW_CACHE_NAME = 'shine-dm-prefs';
@@ -153,6 +164,7 @@ export function setDmChatMuted(chatId, muted, { untilMs = 0 } = {}) {
   if (muted && Number(untilMs) > Date.now()) prefs.mutedUntil[id] = Number(untilMs);
   else delete prefs.mutedUntil[id];
   writePrefs(prefs);
+  window.dispatchEvent(new CustomEvent(DM_PREF_CHANGE, { detail: { kind: 'mute', id, enabled: muted } }));
 }
 
 export function isDmChatPinned(chatId) {
@@ -160,11 +172,17 @@ export function isDmChatPinned(chatId) {
 }
 
 export function setDmChatPinned(chatId, pinned) {
-  const result = toggleIn('pinned', chatId, pinned);
-  if (result) writePrefs(result.prefs);
+  const id = normalizeDmChatId(chatId);
+  const prefs = readPrefs();
+  if (!id || prefs.pinned.includes(id) === pinned) return true;
+  if (pinned && prefs.pinned.length >= PIN_LIMIT) return false;
+  prefs.pinned = pinned ? [...prefs.pinned, id] : prefs.pinned.filter(peer => peer !== id);
+  writePrefs(prefs);
+  window.dispatchEvent(new CustomEvent(DM_PREF_CHANGE, { detail: { kind: 'pin', id, enabled: pinned } }));
+  return true;
 }
 
-// Порядок закреплённых: последний закреплённый – выше всех.
+// Порядок закреплённых: новый чат добавляется в конец.
 export function getPinnedDmChats() {
   return readPrefs().pinned;
 }

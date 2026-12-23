@@ -2,6 +2,7 @@
 // Через две минуты запись устаревает; пока экран открыт, он сам перечитывает граф.
 // После любого подтверждённого изменения отношения кэш целиком сбрасывается.
 export const CONNECTIONS_GRAPH_CHANGED = 'shine:connections-graph-changed';
+import { readOfflineData, writeOfflineData } from './offline-data-store.js';
 export const CONNECTIONS_GRAPH_TTL_MS = 2 * 60 * 1000;
 const CACHE_LIMIT = 240;
 const cache = new Map();
@@ -39,9 +40,20 @@ export async function getConnectionsGraphCached(service, login, { force = false,
   const clean = String(login || '').trim();
   if (!clean) throw new Error('LOGIN_REQUIRED');
   const key = cacheKey(service, clean);
+  const persistedKey = `graph|${key}`;
   if (!force) {
     const graph = cachedConnectionsGraph(service, clean);
     if (graph) return graph;
+    try {
+      const saved = await readOfflineData(persistedKey);
+      if (saved?.schema === 1 && saved.data) {
+        cache.set(key, { graph: saved.data, savedAt: saved.savedAt });
+        if (Date.now() - saved.savedAt >= CONNECTIONS_GRAPH_TTL_MS) {
+          void getConnectionsGraphCached(service, clean, { force: true, retries }).catch(() => {});
+        }
+        return saved.data;
+      }
+    } catch { /* IndexedDB is optional for online graph loading */ }
   }
   // Включая принудительную загрузку: не запускаем параллельных запросов одного графа.
   if (inflight.has(key)) return inflight.get(key);
@@ -58,6 +70,7 @@ export async function getConnectionsGraphCached(service, login, { force = false,
         }
         cache.delete(key);
         cache.set(key, { graph, savedAt: Date.now() });
+        void writeOfflineData(persistedKey, graph).catch(() => {});
         while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value);
         return graph;
       } catch (error) {

@@ -5,7 +5,7 @@ import { t, th } from '../i18n/index.js';
 import { appendShineMessageLinks } from '../services/shine-message-links.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 import { openBlockchainDetailsModal } from '../components/blockchain-details-dialog.js';
-import { confirmLikeAction, showLikeStatistics } from '../components/like-action-sheet.js';
+import { attachShiningCounter, confirmLikeAction, showLikeStatistics } from '../components/like-action-sheet.js';
 import { publicLikeCount, hasLikeStatistics } from '../services/public-like-count.js';
 import { iconHtml } from '../components/ui-icon.js';
 import { loadUserProfileCard } from '../services/user-connections.js';
@@ -45,7 +45,7 @@ import { loadProfileSnapshot, profileDisplayName } from '../services/user-profil
 import { extractLoginFromBlockchainName, formatChannelAddress, makeProfileRoute, makeShineChannelRoute, makeShineChannelShortRoute, makeShineMessageRoute, isPublicChannelType, matchesPublicChannelName } from '../services/shine-routes.js';
 import { findPublicChannelByName } from '../services/public-channel-route-resolution.js';
 import { parsePublicationOrdinal, publicationAtOrdinal, ordinalForPublication } from '../services/channel-message-ordinals.js';
-import { dropPageData, pageDataAge, readPageData, writePageData } from '../services/page-data-cache.js';
+import { dropPageData, hydratePageData, pageDataAge, readPageData, writePageData } from '../services/page-data-cache.js';
 import { scrollNodeIntoContainer } from '../services/scroll-utils.js';
 
 export const pageMeta = { id: 'channel-thread-view', get title() { return t('screens.channel_thread_view.text_001'); }, shellMode: { scrollbar: 'hidden', topFade: false, contentUnderTopbar: false, contentWidth: 'wide' } };
@@ -689,38 +689,22 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
   if (node?.createdAtMs) timestamp.title = formatDateTime(new Date(node.createdAtMs));
   authorBlock.append(title, timestamp);
   authorTile.append(avatar, authorBlock);
-  const profileMenu = createDropdownMenu({
-    anchorEl: authorTile,
-    minWidth: 190,
-    dimBackground: false,
-    items: [{ label: t('screens.chat_view.text_004'), iconHtml: iconHtml('profile'), action: () => handlers.navigate(makeProfileRoute(author)) }],
+  const displayName = document.createElement('span');
+  displayName.className = 'author-line-name';
+  displayName.textContent = author;
+  title.prepend(displayName);
+  authorTile.addEventListener('click', (event) => {
+    event.stopPropagation();
+    handlers.navigate(makeProfileRoute(author));
   });
-  authorTile.addEventListener('click', (event) => { event.stopPropagation(); profileMenu.toggle(); });
   void loadThreadAvatarSnapshot(author).then((snapshot) => {
-    if (!loginEl.isConnected || (threadsLayout && isOwnerPost)) return;
-    loginEl.textContent = profileDisplayName(snapshot, author);
+    if (displayName.isConnected) displayName.textContent = profileDisplayName(snapshot, author);
   });
   // Запись канала в обсуждении – как открытый пост в Threads: аватар и название канала в шапке, текст на всю ширину.
   const threadsLayout = focusPost && (!isOwnerPost || Boolean(channel));
   if (isOwnerPost) authorTile.hidden = !threadsLayout;
   if (threadsLayout) {
     card.classList.add('channel-message-card--threads', 'channel-message-card--threads-focus');
-    if (node?.createdAtMs) timestamp.textContent = formatShortAge(node.createdAtMs);
-  }
-  if (threadsLayout && isOwnerPost) {
-    const title = String(channel.title || author).trim();
-    const channelAvatar = renderAvatar({
-      initials: (title[0] || t('screens.channel_thread_view.text_083')).toUpperCase(),
-      avatar: (channel.avatarAr || channel.avatarPr) ? { ar: channel.avatarAr, pr: channel.avatarPr } : null,
-      authorLogin: author,
-      size: 'xl',
-      className: 'channel-profile-avatar channel-message-avatar avatar-plain',
-      title,
-      alt: t('screens.channel_thread_view.text_007'),
-    });
-    channelAvatar.style.setProperty('--channel-avatar-size', '36px');
-    avatar.replaceWith(channelAvatar);
-    loginEl.textContent = title;
     if (node?.createdAtMs) timestamp.textContent = formatShortAge(node.createdAtMs);
   }
   headRow.append(authorTile);
@@ -805,7 +789,7 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
   likeButton.className = 'ui-button channel-action-item channel-action-like thread-like-btn';
   if (isLiked) likeButton.classList.add('is-liked');
   likeButton.innerHTML = `
-    ${handlers.viewerShining && Number(node?.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter">${Number(node.shiningLikesCount)}</span>` : ''}
+    ${handlers.viewerShining && Number(node?.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter shining-count">☀ ${Number(node.shiningLikesCount)}</span>` : ''}
     <span class="channel-action-icon" aria-hidden="true">${iconHtml('heart', isLiked)}</span>
     <span class="channel-action-label">${isPending ? t('screens.channel_thread_view.text_062') : t('screens.channel_thread_view.text_063')}</span>
   `;
@@ -839,7 +823,7 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
   likesStatsButton.setAttribute('aria-label', t('screens.channel_thread_view.text_103', { value1: likes }));
   likesStatsButton.addEventListener('click', (event) => {
     event.stopPropagation();
-    void showLikeStatistics({ counts: node });
+    void showLikeStatistics({ counts: node, viewerShining: handlers.viewerShining });
   });
 
   const replyButton = document.createElement('button');
@@ -919,8 +903,8 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
     if (!REPOSTS_ENABLED) { notifyRepostSoon(); return; }
     void handlers.onRepost?.(target);
   });
-  if (threadsLayout) actions.append(likeButton, ...(hasLikeStatistics(node) ? [likesStatsButton] : []), discussionButton, repostButton, shareButton);
-  else actions.append(likeButton, ...(hasLikeStatistics(node) ? [likesStatsButton] : []), shareButton, discussionButton);
+  actions.append(likeButton, ...(hasLikeStatistics(node) ? [likesStatsButton] : []), discussionButton, repostButton);
+  attachShiningCounter(likeButton, likesStatsButton);
   const supportBtn = document.createElement('button');
   supportBtn.type = 'button';
   supportBtn.className = 'ui-button channel-action-item channel-action-support';
@@ -928,7 +912,7 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
   supportBtn.title = t('screens.support_phase2.donate');
   supportBtn.addEventListener('click', (event) => { event.stopPropagation(); handlers.onSupport?.(node, target); });
 
-  actions.append(supportBtn);
+  actions.append(supportBtn, shareButton);
   menuItems.unshift({ label: t('screens.channel_thread_view.text_009'), iconHtml: iconHtml('reply'), action: () => replyButton.click() });
   // Те же действия, что у ответов в обсуждении.
   menuItems.splice(1, 0, { label: t('screens.channel_thread_view.text_010'), iconHtml: iconHtml('copy'), action: async () => {
@@ -1022,8 +1006,11 @@ function renderNodeCard(node, heading, handlers, localNumber, { focusPost = fals
     if (!headRow.querySelector('.channel-message-type-button')) headRow.hidden = true;
   }
   card.append(actions);
-  const priorCleanup = card.cleanup;
-  card.cleanup = () => { priorCleanup?.(); profileMenu.destroy(); };
+  card.addEventListener('click', (event) => {
+    if (event.target.closest('button, a, input, textarea, video, audio, [role=button], .message-attachment-carousel')) return;
+    if (String(window.getSelection?.() || '').trim()) return;
+    discussionButton.click();
+  });
   return card;
 }
 
@@ -1107,12 +1094,14 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
   const name = document.createElement('button');
   name.type = 'button';
   name.className = 'thread-comment__name';
-  name.textContent = identity?.title || author;
+  const displayName = document.createElement('span');
+  displayName.textContent = identity?.title || author;
+  name.append(displayName);
   head.append(name);
   const login = document.createElement('span');
   login.className = 'thread-comment__login';
   login.textContent = `@${author.replace(/^@/, '')}`;
-  head.append(login);
+  name.append(login);
   if (!identity && channelOwner && author.toLowerCase() === channelOwner.toLowerCase()) {
     const badge = document.createElement('span');
     badge.className = 'thread-comment__badge';
@@ -1125,17 +1114,14 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
   head.append(time);
   main.append(head);
 
-  const profileMenu = createDropdownMenu({
-    anchorEl: who,
-    minWidth: 190,
-    dimBackground: false,
-    items: [{ label: t('screens.chat_view.text_004'), iconHtml: iconHtml('profile'), action: () => handlers.navigate(makeProfileRoute(author)) }],
-  });
-  who.addEventListener('click', (event) => { event.stopPropagation(); profileMenu.toggle(); });
-  name.addEventListener('click', (event) => { event.stopPropagation(); profileMenu.toggle(); });
+  const openAuthor = (event) => {
+    event.stopPropagation();
+    handlers.navigate(makeProfileRoute(author));
+  };
+  who.addEventListener('click', openAuthor);
+  name.addEventListener('click', openAuthor);
   void loadThreadAvatarSnapshot(author).then((snapshot) => {
-    if (!name.isConnected || identity) return;
-    name.textContent = profileDisplayName(snapshot, author);
+    if (name.isConnected && !identity) displayName.textContent = profileDisplayName(snapshot, author);
   });
 
   if (mention && parent && parent !== focus) {
@@ -1172,7 +1158,7 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
   const like = document.createElement('button');
   like.type = 'button';
   like.className = `channel-action-item thread-comment__like${liked ? ' is-liked' : ''}`;
-  like.innerHTML = `${handlers.viewerShining && Number(node?.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter">${Number(node.shiningLikesCount)}</span>` : ''}${iconHtml('heart', liked)}`;
+  like.innerHTML = `${handlers.viewerShining && Number(node?.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter shining-count">☀ ${Number(node.shiningLikesCount)}</span>` : ''}${iconHtml('heart', liked)}`;
   like.setAttribute('aria-pressed', String(liked));
   like.setAttribute('aria-label', `${liked ? t('dialogs.modals.channel_thread_view.label_026') : t('screens.channel_thread_view.text_067')}, ${likes}`);
   like.addEventListener('click', async () => {
@@ -1187,7 +1173,7 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
   commentLikeStats.className = 'channel-action-item thread-comment__like-count';
   commentLikeStats.textContent = String(likes);
   commentLikeStats.setAttribute('aria-label', t('screens.channel_thread_view.text_107', { value1: likes }));
-  commentLikeStats.addEventListener('click', () => { void showLikeStatistics({ counts: node }); });
+  commentLikeStats.addEventListener('click', () => { void showLikeStatistics({ counts: node, viewerShining: handlers.viewerShining }); });
 
   const replies = directReplyCountOf(node);
   const reply = document.createElement('button');
@@ -1228,7 +1214,7 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
     } });
   }
   const menu = createDropdownMenu({ anchorEl: more, items: menuItems });
-  item.cleanup = () => { profileMenu.destroy(); menu.destroy(); };
+  item.cleanup = () => { menu.destroy(); };
   head.append(more);
 
   const share = document.createElement('button');
@@ -1246,22 +1232,24 @@ function renderComment({ node, parent, focus, channelOwner, handlers, nested = f
   repost.addEventListener('click', () => (REPOSTS_ENABLED ? handlers.onRepost?.(target) : notifyRepostSoon()));
 
   // Ряд действий как у записи канала: лайк, ответы, репост, поделиться.
-  actions.append(like, ...(hasLikeStatistics(node) ? [commentLikeStats] : []), reply, repost, share);
+  actions.append(like, ...(hasLikeStatistics(node) ? [commentLikeStats] : []), reply, repost);
+  attachShiningCounter(like, commentLikeStats);
   const supportBtn = document.createElement('button');
   supportBtn.type = 'button';
   supportBtn.className = 'channel-action-item thread-comment__support';
   supportBtn.textContent = formatStars(node?.supportStarCents || '0');
   supportBtn.title = t('screens.support_phase2.donate');
   supportBtn.addEventListener('click', (event) => { event.stopPropagation(); handlers.onSupport?.(node, target); });
-  actions.append(supportBtn);
+  actions.append(supportBtn, share);
 
   main.append(actions);
   item.append(who, main);
   // Как в Threads: нажатие на ответ открывает его обсуждение (кнопки, ссылки и вложения работают сами по себе).
   item.addEventListener('click', (event) => {
-    if (event.target.closest('button, a, .message-attachment-carousel')) return;
+    if (event.target.closest('button, a, input, textarea, video, audio, [role=button], .message-attachment-carousel')) return;
     if (String(window.getSelection?.() || '').trim()) return;
-    handlers.onOpenThread(target);
+    if (event.target.closest('.thread-comment__text')) reply.click();
+    else handlers.onOpenThread(target);
   });
   item.addEventListener('pointerdown', () => handlers.prefetchThread?.(target), { passive: true });
   return item;
@@ -1654,6 +1642,7 @@ export function render({ navigate, route, chrome }) {
       navigate('login-view');
       throw new Error(t('screens.channel_thread_view.text_089'));
     }
+    if (!authService.ws.isSessionReady()) throw new Error(t('storage.block'));
     return { login, storagePwd };
   };
 
@@ -1690,7 +1679,7 @@ export function render({ navigate, route, chrome }) {
       if (!actionKey) throw new Error(t('screens.channel_thread_view.text_090'));
       if (pendingReactionActions.has(actionKey)) return;
 
-      const accepted = await confirmLikeAction({ liked: action === 'unlike', counts });
+      const accepted = await confirmLikeAction({ liked: action === 'unlike', counts, viewerShining });
       if (!accepted || disposed) return;
       if (pendingReactionActions.has(actionKey)) return;
       const previousReaction = getMessageReactionState(target);
@@ -2184,6 +2173,8 @@ export function render({ navigate, route, chrome }) {
     }
 
     const cacheKey = window.location.pathname;
+    if (!hadContent) await hydratePageData('thread', cacheKey);
+    if (disposed || seq !== refreshSeq) return;
     // При возврате к обсуждению сразу показываем прошлую загрузку, без заглушки и пустого кадра.
     const cached = hadContent ? null : readPageData('thread', cacheKey);
     let shown = hadContent;
@@ -2246,7 +2237,7 @@ export function render({ navigate, route, chrome }) {
     clearOwnedModal();
   };
 
-  void refresh();
+  screen.initialLoad = refresh();
   if (state.session.login) void loadUserProfileCard(state.session.login).then((profile) => {
     if (disposed) return;
     viewerShining = profile?.shineStatus === 'shining';

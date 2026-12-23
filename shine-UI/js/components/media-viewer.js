@@ -1,5 +1,6 @@
+import { loadPublicBlob } from '../services/public-file-cache.js';
 import { verifyPublicAttachment } from '../services/file-preparation-service.js';
-import { bindFileMedia, requestFile, readFileBlob } from '../services/file-transport.js';
+import { bindFileMedia } from '../services/file-transport.js';
 import { t, th } from '../i18n/index.js';
 // Полноэкранный просмотр фото и видео из вложений: листание, «Скачать».
 // Закрывается крестиком, Esc, смахиванием вниз или переходом назад.
@@ -17,7 +18,7 @@ function safeFileName(name, kind) {
 async function downloadMedia(item) {
   const name = safeFileName(item.name, item.kind);
   try {
-    const { value: blob } = await requestFile(item.url, { consume: readFileBlob });
+    const blob = await loadPublicBlob(item.attachment, item.url, item.kind === 'video' ? 'videos' : 'images');
     if (item.attachment && !await verifyPublicAttachment(blob, item.attachment)) throw new Error('Digest mismatch');
     const blobUrl = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -82,6 +83,11 @@ export function openMediaViewer(items = [], index = 0) {
       media = document.createElement('video');
       media.controls = true;
       media.autoplay = true;
+      if (item.attachment && !item.url.startsWith('blob:')) {
+        media.addEventListener('playing', () => {
+          void loadPublicBlob(item.attachment, item.url, 'videos').catch(() => {});
+        }, { once: true });
+      }
       media.playsInline = true;
     } else {
       media = document.createElement('img');
