@@ -6,7 +6,7 @@ import { t, th } from '../i18n/index.js';
 import { appendShineMessageLinks } from '../services/shine-message-links.js';
 import { confirmDialog } from '../components/confirm-dialog.js';
 import { openBlockchainDetailsModal } from '../components/blockchain-details-dialog.js';
-import { confirmLikeAction, showLikeStatistics } from '../components/like-action-sheet.js';
+import { attachShiningCounter, confirmLikeAction, showLikeStatistics } from '../components/like-action-sheet.js';
 import { publicLikeCount, hasLikeStatistics } from '../services/public-like-count.js';
 import { iconHtml } from '../components/ui-icon.js';
 import { loadUserProfileCard } from '../services/user-connections.js';
@@ -1667,7 +1667,7 @@ function renderChannelMetaEventCard(event, dayLabel = '') {
 }
 
 
-function openMessageLikesListModal({ navigate, messageRef, initialTab = 'shining' }) {
+function openMessageLikesListModal({ navigate, viewerShining, messageRef, initialTab = 'official' }) {
   const overlay = document.createElement('div');
   overlay.className = 'channel-likes-modal-overlay';
   overlay.innerHTML = `
@@ -1765,7 +1765,7 @@ function openMessageLikesListModal({ navigate, messageRef, initialTab = 'shining
       };
       Object.entries(tabCounts).forEach(([key, value]) => {
         const countEl = overlay.querySelector(`[data-like-tab-count="${key}"]`);
-        if (countEl) countEl.textContent = String(value);
+        if (countEl && (key !== 'shining' || viewerShining)) countEl.textContent = String(value);
       });
       renderTab();
     } catch (error) {
@@ -1875,16 +1875,8 @@ function renderPostCard(post, {
     event.stopPropagation();
     const cleanLogin = String(post.authorLogin || '').trim();
     if (!cleanLogin) return;
-    profileMenu.toggle();
+    navigate(makeProfileRoute(cleanLogin));
   });
-  const profileMenu = createDropdownMenu({
-    anchorEl: authorTile,
-    minWidth: 190,
-    dimBackground: false,
-    items: [{ label: t('screens.chat_view.text_004'), iconHtml: iconHtml('profile'), action: () => navigate(makeProfileRoute(String(post.authorLogin || '').trim())) }],
-  });
-  const existingCleanup = card.cleanup;
-  card.cleanup = () => { existingCleanup?.(); profileMenu.destroy(); };
   void loadMessageAvatarSnapshot(post.authorLogin).then((snapshot) => {
     if (!authorTile.isConnected) return;
     displayNameEl.textContent = profileDisplayName(snapshot, post.authorLogin);
@@ -1902,10 +1894,6 @@ function renderPostCard(post, {
   }
   if (threadsLayout) {
     card.classList.add('channel-message-card--threads');
-    const channelAvatar = createChannelAvatarElement(channel, 36);
-    channelAvatar.classList.add('channel-message-avatar');
-    avatar.replaceWith(channelAvatar);
-    loginEl.textContent = String(channel.displayTitle || channel.displayName || channel.name || post.authorLogin).trim();
     if (post.timestampMs) timestamp.textContent = formatShortAge(post.timestampMs);
   }
 
@@ -1994,7 +1982,7 @@ function renderPostCard(post, {
   const isLiked = post.reactionState === 'liked';
   if (isLiked) likeButton.classList.add('is-liked');
   likeButton.innerHTML = `
-    ${viewerShining && Number(post.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter">${Number(post.shiningLikesCount)}</span>` : ''}
+    ${viewerShining && Number(post.shiningLikesCount || 0) > 0 ? `<span class="channel-action-counter shining-count">☀ ${Number(post.shiningLikesCount)}</span>` : ''}
     <span class="channel-action-icon" aria-hidden="true">${iconHtml('heart', isLiked)}</span>
     <span class="channel-action-label">${isPending ? t('screens.channel_view.text_096') : t('screens.channel_view.text_097')}</span>
   `;
@@ -2023,8 +2011,8 @@ function renderPostCard(post, {
   likesStatsButton.addEventListener('click', (event) => {
     event.stopPropagation();
     void showLikeStatistics({
-      counts: post,
-      onViewList: (tab) => openMessageLikesListModal({ navigate, messageRef: post.messageRef, initialTab: tab }),
+      counts: post, viewerShining,
+      onViewList: (tab) => openMessageLikesListModal({ navigate, viewerShining, messageRef: post.messageRef, initialTab: tab }),
     });
   });
 
@@ -2066,9 +2054,9 @@ function renderPostCard(post, {
   });
   // Нажатие на саму запись открывает её вместе с обсуждением.
   card.addEventListener('click', (event) => {
-    if (event.target.closest('button, a, input, textarea, .message-attachment-carousel')) return;
+    if (event.target.closest('button, a, input, textarea, video, audio, [role=button], .message-attachment-carousel')) return;
     if (String(window.getSelection?.() || '').trim()) return;
-    openDiscussion();
+    discussionButton.click();
   });
   card.classList.add('is-openable');
   // Обсуждение начинаем грузить уже при касании – к моменту клика оно обычно готово.
@@ -2159,10 +2147,9 @@ function renderPostCard(post, {
       messageBlockNumber: BigInt(messageRef.blockNumber), messageBlockHash: hexHash32(msgHash),
     } });
   });
-  // Четыре кнопки как в Threads: лайк, ответы, репост, поделиться.
-  if (threadsLayout) actions.append(likeButton, ...(hasLikeStatistics(post) ? [likesStatsButton] : []), discussionButton, repostButton, shareButton);
-  else actions.append(likeButton, ...(hasLikeStatistics(post) ? [likesStatsButton] : []), shareButton, discussionButton);
-  actions.append(supportButton);
+  actions.append(likeButton, ...(hasLikeStatistics(post) ? [likesStatsButton] : []), discussionButton, repostButton);
+  attachShiningCounter(likeButton, likesStatsButton);
+  actions.append(supportButton, shareButton);
   if (selector?.publicOrdinalUrlsAllowed && post.messageRef?.blockNumber != null) {
     const streamRoute = makeShineChannelStreamRoute({
       ownerLogin: selector?.ownerLogin,
@@ -2741,8 +2728,8 @@ export function render({ navigate, route, chrome }) {
     requireSigningSession();
     const accepted = await confirmLikeAction({
       liked: action === 'unlike',
-      counts: post,
-      onViewList: (tab) => openMessageLikesListModal({ navigate, messageRef, initialTab: tab }),
+      counts: post, viewerShining,
+      onViewList: (tab) => openMessageLikesListModal({ navigate, viewerShining, messageRef, initialTab: tab }),
     });
     if (!accepted || disposed) return;
     if (pendingReactionActions.has(actionKey)) return;
@@ -3247,7 +3234,7 @@ export function render({ navigate, route, chrome }) {
     clearOwnedModal();
   };
 
-  void refresh();
+  screen.initialLoad = refresh();
   if (state.session.login) void loadUserProfileCard(state.session.login).then((profile) => {
     if (disposed) return;
     viewerShining = profile?.shineStatus === 'shining';

@@ -215,7 +215,7 @@ public class Net_GetChannelMessages_Handler implements JsonMessageHandler {
         }
     }
 
-    private static int loadSubscribersCount(Connection c, String ownerBch, int rootNumber, int channelTypeCode) {
+    static int loadSubscribersCount(Connection c, String ownerBch, int rootNumber, int channelTypeCode) {
         if (rootNumber == 0) {
             try (PreparedStatement ps = c.prepareStatement("SELECT COUNT(DISTINCT LOWER(login)) FROM connections_state WHERE LOWER(to_login)=LOWER(?) AND rel_type=30 AND to_block_number=0")) {
                 ps.setString(1, BlockchainNameUtil.loginFromBlockchainName(ownerBch));

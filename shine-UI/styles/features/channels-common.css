@@ -190,3 +190,14 @@
 @media (max-width: 380px) { .block-proof-actions { grid-template-columns: 1fr; } .block-proof-actions .block-proof-verify { grid-column: auto; } }
 
 .block-proof-warning { margin: 0; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 10px; font-size: .8rem; }
+
+.channel-action-item .shining-count { color: var(--text-primary); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.channel-message-actions .channel-action-like:has(.shining-count) { width: auto; }
+@media (max-width: 480px) {
+  .channel-message-card--threads .channel-message-actions .channel-action-item { padding-inline: 5px; min-width: 34px; }
+}
+.channel-message-author-tile .author-line-name { display: block; flex-basis: 100%; font-weight: 600; }
+.channel-message-author-tile .author-line { row-gap: 1px; }
+.channel-message-author-tile .author-line-login { color: var(--text-secondary); font-size: .8125rem; }
+.channel-message-actions .shining-stats { width: auto; min-width: 0; padding-inline: 5px; }
+.channel-message-card--owner .channel-message-actions:has(.shining-stats) { flex-wrap: wrap; }

@@ -11,7 +11,7 @@ def main():
     version = sys.argv[2]
     suffixes = {'.js', '.mjs', '.css', '.json', '.woff', '.woff2', '.ttf', '.svg', '.png', '.webp', '.ico', '.webmanifest'}
     paths = []
-    for folder in ('js', 'styles', 'img', 'assets'):
+    for folder in ('app', 'js', 'styles', 'img', 'assets'):
         for path in (root / folder).rglob('*'):
             if path.is_file() and path.suffix in suffixes:
                 paths.append('/' + path.relative_to(root).as_posix() + '?v=' + version)

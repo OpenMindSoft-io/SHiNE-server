@@ -802,6 +802,6 @@ export function render({ navigate, route, chrome }) {
     closeSupportModal = null;
   };
 
-  void refresh();
+  screen.initialLoad = refresh();
   return screen;
 }

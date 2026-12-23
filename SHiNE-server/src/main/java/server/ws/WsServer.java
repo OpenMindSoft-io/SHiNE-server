@@ -76,6 +76,8 @@ public final class WsServer {
 
         ServletContextHandler context = new ServletContextHandler();
         context.setContextPath("/");
+        context.addServlet(new ServletHolder(new server.publichtml.PublicHtmlServlet(
+                config.getBoolean("publicHtml.enabled", true))), "/SHiNE/*");
         server.setHandler(context);
 
         // Universal Solana HTTP JSON-RPC gateway

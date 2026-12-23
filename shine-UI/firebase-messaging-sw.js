@@ -70,16 +70,20 @@ self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const url = new URL(event.request.url);
   if (url.origin !== self.location.origin) return;
+  // Принудительное чтение никогда не должно подменяться оболочкой приложения.
+  const publicPath = url.pathname.startsWith('/SHiNE/');
+  if (publicPath && url.searchParams.get('html') === '1') return;
   const isNavigation = event.request.mode === 'navigate';
   const isSpaPath = url.pathname === '/' || url.pathname === '/index.html'
     || /^\/(?:start|entry-settings|register|topup|devnet-topup|login|profile|profiles|messages|contacts|search|chat|channels|channel|thread|network|notifications|settings|wallet|quene|devices|remote-addblock-session|SHiNE|user)(?:\/|$)/.test(url.pathname);
-  const isAsset = /^(?:\/js\/|\/styles\/|\/img\/|\/assets\/|\/manifest\.webmanifest$)/.test(url.pathname);
+  const isAsset = /^(?:\/app\/|\/js\/|\/styles\/|\/img\/|\/assets\/|\/manifest\.webmanifest$)/.test(url.pathname);
   if (!isAsset && !(isNavigation && isSpaPath)) return;
   event.respondWith((async () => {
     const active = await caches.open(SHINE_SHELL_CACHE);
     if (isNavigation) {
       try {
         const fresh = await fetchForLaunch(event.request);
+        if (publicPath) { sourceServerAvailable = true; return fresh; }
         if (fresh.ok && fresh.headers.get('content-type')?.includes('text/html')) {
           sourceServerAvailable = true;
           return fresh;

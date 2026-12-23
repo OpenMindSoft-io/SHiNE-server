@@ -247,6 +247,6 @@ export function render({ navigate, route, chrome }) {
     loadGeneration += 1;
   };
 
-  void load(activeKind);
+  screen.initialLoad = load(activeKind);
   return screen;
 }

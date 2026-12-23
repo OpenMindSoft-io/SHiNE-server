@@ -177,7 +177,7 @@ export function render({ navigate, route, chrome }) {
       },
     }));
   };
-  refresh().catch(showLoadError);
+  screen.initialLoad = refresh().catch(showLoadError);
 
   return screen;
 }

@@ -258,6 +258,10 @@ final class ChannelsReadSupport {
     }
 
     static List<PostBlock> channelPosts(Connection c, String ownerBch, int lineCode, int limit, boolean asc) throws SQLException {
+        return channelPosts(c, ownerBch, lineCode, limit, asc, 0);
+    }
+
+    static List<PostBlock> channelPosts(Connection c, String ownerBch, int lineCode, int limit, boolean asc, int offset) throws SQLException {
         String order = asc ? "ASC" : "DESC";
         boolean bounded = limit > 0;
         String sql = """
@@ -267,7 +271,7 @@ final class ChannelsReadSupport {
             WHERE LOWER(login)=LOWER(?) AND msg_type=? AND msg_sub_type IN (?, ?, ?, ?, ?, ?) AND line_code=?
               AND fork_number=shine_canonical_fork(login,(SELECT substring(blockchain_name from '([0-9]{3})$')::INTEGER FROM user_identity_current WHERE LOWER(login)=LOWER(?) LIMIT 1),block_number)
             ORDER BY block_number
-            """ + order + (bounded ? " LIMIT ?" : "");
+            """ + order + (bounded ? " LIMIT ? OFFSET ?" : "");
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, loginFromChainName(ownerBch));
             ps.setInt(2, MSG_TYPE_TEXT);
@@ -279,7 +283,7 @@ final class ChannelsReadSupport {
             ps.setInt(8, MsgSubType.TEXT_COURSE);
             ps.setInt(9, lineCode);
             ps.setString(10, loginFromChainName(ownerBch));
-            if (bounded) ps.setInt(11, limit);
+            if (bounded) { ps.setInt(11, limit); ps.setInt(12, offset); }
             try (ResultSet rs = ps.executeQuery()) {
                 List<PostBlock> out = new ArrayList<>();
                 while (rs.next()) {

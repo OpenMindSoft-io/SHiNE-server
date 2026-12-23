@@ -16,7 +16,7 @@ test('HTML, Service Worker и локальный комплект использ
 
 test('в локальном комплекте есть все ресурсы UI и относительные импорты', () => {
   const files = ['/manifest.webmanifest'];
-  for (const dir of ['js', 'styles', 'img', 'assets']) {
+  for (const dir of ['app', 'js', 'styles', 'img', 'assets']) {
     for (const file of readdirSync(new URL(dir + '/', root), { recursive: true })) {
       if (/\.(?:m?js|css|json|woff2?|ttf|svg|png|webp|ico|webmanifest)$/.test(file)) {
         files.push('/' + dir + '/' + file.replaceAll('\\', '/'));

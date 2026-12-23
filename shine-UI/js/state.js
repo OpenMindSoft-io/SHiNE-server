@@ -16,6 +16,7 @@ import {
 import { emptyPasswordWords } from './services/password-words.js';
 
 const clone = (value) => JSON.parse(JSON.stringify(value));
+const AUTO_START_KEY = 'SHiNE-autoStart';
 const SESSION_STORAGE_KEY = 'shine-ui-current-session-v1';
 const PROFILES_STORAGE_KEY = 'shine-ui-profiles-v1';
 const ACTIVE_PROFILE_STORAGE_KEY = 'shine-ui-active-profile-v1';
@@ -343,6 +344,8 @@ function persistStoredReactions(reactions) {
 function persistSession(session) {
   try {
     localStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(session));
+    if (session.login && session.sessionId && !session.isLocalDemo) localStorage.setItem(AUTO_START_KEY, '1');
+    else localStorage.removeItem(AUTO_START_KEY);
   } catch {
     // ignore quota/storage errors for prototype
   }
@@ -350,6 +353,7 @@ function persistSession(session) {
 
 function clearStoredSession() {
   try {
+    localStorage.removeItem(AUTO_START_KEY);
     localStorage.removeItem(SESSION_STORAGE_KEY);
   } catch {
     // ignore
@@ -414,6 +418,7 @@ function persistEntrySettings(settings) {
 
 export function clearBrowserClientData() {
   const localKeys = [
+    AUTO_START_KEY,
     SESSION_STORAGE_KEY,
     REACTIONS_STORAGE_KEY,
     WEB_PUSH_SUBSCRIPTION_KEY,

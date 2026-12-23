@@ -1,5 +1,7 @@
 # Развёртывание SHiNE
 
+Для публичного чтения настройте [маршрутизацию HTML и точки входа клиента](../docs/API/Public_HTML.md).
+
 Начните с [подготовки сервера и UI](SETUP_SERVER_FROM_ZERO.md) и [примера конфигурации](../application.properties.example). Замените домены example.org и имена каталогов своими. Храните параметры доступа во внешнем application.properties.
 
 ## Компоненты

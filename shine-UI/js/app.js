@@ -381,7 +381,8 @@ setCallDebugReporter((payload) => authService.reportClientDebug(payload));
 
 function setShellMetricVar(name, valuePx) {
   if (!appShellEl) return;
-  appShellEl.style.setProperty(name, `${Math.max(0, Math.ceil(Number(valuePx || 0)))}px`);
+  const value = `${Math.max(0, Math.ceil(Number(valuePx || 0)))}px`;
+  if (appShellEl.style.getPropertyValue(name) !== value) appShellEl.style.setProperty(name, value);
 }
 
 function setKeyboardOffsetPx(valuePx = 0) {
@@ -450,7 +451,15 @@ function attachSlotHeightObserver(slotEl, cssVarName) {
     const visible = !slotEl.hidden && slotEl.childElementCount > 0;
     setShellMetricVar(cssVarName, visible ? slotEl.offsetHeight : 0);
   };
-  const observer = new ResizeObserver(sync);
+  // Изменение высоты панелей влияет на соседние слоты. Пишем после цикла измерений.
+  let frame = null;
+  const observer = new ResizeObserver(() => {
+    if (frame !== null) return;
+    frame = requestAnimationFrame(() => {
+      frame = null;
+      sync();
+    });
+  });
   observer.observe(slotEl);
   sync();
   return { observer, sync };
@@ -1345,7 +1354,11 @@ window.addEventListener('error', (event) => {
   // алертом такие не показываем (в лог и captureClientError выше уже записаны).
   const isOpaqueCrossOriginError = String(event.message || '') === 'Script error.'
     && !event.filename && !(event.error?.stack);
-  if (isOpaqueCrossOriginError) return;
+  // Браузер перенёс часть измерений на следующий кадр. Оставляем диагностику без модального окна.
+  const deferredResize = !event.error && !event.lineno && !event.colno &&
+    (event.message === 'ResizeObserver loop completed with undelivered notifications.' ||
+     event.message === 'ResizeObserver loop limit exceeded');
+  if (isOpaqueCrossOriginError || deferredResize) return;
 
   const reportId = getLastClientErrorPayload()?.errorId || '';
   const details = {
@@ -1615,6 +1628,16 @@ function refreshUnreadUi() {
   refreshToolbarOnly();
 }
 
+async function refreshSessionLists() {
+  await refreshSessions();
+  window.__SHINE_STARTUP_MARKS__?.mark('sessions_loaded');
+  try {
+    const contacts = await authService.listContacts();
+    setContacts(contacts.contacts || []);
+    window.__SHINE_STARTUP_MARKS__?.mark('contacts_loaded');
+  } catch {}
+}
+
 async function tryAutoLogin() {
   if (state.session.isLocalDemo) return;
   if (!state.session.login || !state.session.sessionId) return;
@@ -1625,13 +1648,7 @@ async function tryAutoLogin() {
     const resumed = await authService.resumeSession(state.session.login, state.session.sessionId);
     authorizeSession(resumed);
     window.__SHINE_STARTUP_MARKS__?.mark('session_restored');
-    await refreshSessions();
-    window.__SHINE_STARTUP_MARKS__?.mark('sessions_loaded');
-    try {
-      const contacts = await authService.listContacts();
-      setContacts(contacts.contacts || []);
-      window.__SHINE_STARTUP_MARKS__?.mark('contacts_loaded');
-    } catch {}
+    await refreshSessionLists();
   } catch (error) {
     window.__SHINE_STARTUP_MARKS__?.mark('session_restore_failed');
     if (isSessionInvalidError(error)) {
@@ -1700,9 +1717,9 @@ async function ensureSessionRuntimeStarted() {
   await processPendingCallPushActionIfPossible();
 }
 
-async function init() {
+export async function init(publicSession = null) {
   window.__SHINE_STARTUP_MARKS__?.mark('app_init_start');
-  const shareReady = restoreShare();
+  const shareReady = publicSession ? null : restoreShare();
   const languageReady = initI18n();
   // App остаётся единственным владельцем полного mount/unmount страниц.
   onLanguageChange(() => {
@@ -1710,8 +1727,8 @@ async function init() {
   });
   applyThemeMode();
   watchSystemTheme();
-  consumeCallPushActionFromUrlIfAny();
-  const initialNotificationOpenPayload = consumeNotificationOpenFromUrlIfAny();
+  if (!publicSession) consumeCallPushActionFromUrlIfAny();
+  const initialNotificationOpenPayload = publicSession ? null : consumeNotificationOpenFromUrlIfAny();
   void tryLockPortraitOrientation();
 
   if (state.session.isLocalDemo) {
@@ -2157,6 +2174,10 @@ async function init() {
 
   // Словари загружаются до первого экрана, без вспышки неправильного языка.
   await languageReady;
+  if (publicSession) {
+    window.sessionStorage.removeItem('shine-public-return-path');
+    authorizeSession(publicSession);
+  }
   const shareError = await shareReady;
   if (shareError) showToast(t(`remaining.share.error_${shareError}`), { kind: 'error' });
   if ('serviceWorker' in navigator) {
@@ -2188,6 +2209,14 @@ async function init() {
 
   void (async () => {
     try {
+      if (publicSession) {
+        await hydrateMessagesFromStore();
+        startConnectionMonitor();
+        startPeriodicUiVersionCheck();
+        try { await refreshSessionLists(); }
+        catch (error) { console.warn('SHiNE: session lists unavailable', error); }
+        return;
+      }
       if (!hasUrlEntrySettingsOverride()) await tryOfflineUnlock();
       void ensureSessionRuntimeStarted();
       let urlEntrySettingsReady = true;
@@ -2224,7 +2253,7 @@ async function init() {
       }
       await ensureSessionRuntimeStarted();
     } finally {
-      renderApp();
+      if (!publicSession) renderApp();
     }
   })();
 
@@ -2264,5 +2293,3 @@ authService.ws.setRequestGuard(async (op) => {
   if (!state.session.isAuthorized || authService.ws.isSessionReady()) return;
   await ensureSessionAfterWsReconnect();
 });
-
-init();

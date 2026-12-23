@@ -143,13 +143,17 @@ test('About: ошибка, пустое описание и повторный �
   assert.equal(screen.children[0], software);
 });
 
-test('About: словари содержат версию, DAO и не содержат владельца узла', () => {
+test('About: описание содержит версию, DAO и ссылки на код и протокол без указания владельца узла', () => {
   for (const lang of ['ru', 'en']) {
     const dictionary = JSON.parse(source(`i18n/locales/${lang}.json`));
     const text = dictionary.screens.about_app_view.software_description;
     assert.match(text, /0\.9 Alpha/);
     assert.match(text, /https:\/\/v2.realms.today\/dao\/FcMg5G3RpAYvW3vvztrcMuFXifWYR3HYiTuPfVgwuN4K\//);
-    assert.doesNotMatch(text, /OpenMindSoft/);
+    const sourceUrl = 'https://github.com/OpenMindSoft-io/SHiNE-server';
+    assert.ok(text.includes(sourceUrl), lang);
+    assert.ok(text.includes('https://github.com/SHiNE-DAO/SHiNE-protocol'), lang);
+    // Название организации допустимо только в адресе репозитория.
+    assert.doesNotMatch(text.replaceAll(sourceUrl, ''), /OpenMindSoft/i, lang);
     assert.ok(dictionary.screens.about_app_view.network_membership);
     assert.match(dictionary.screens.about_app_view.owner_label, /:$/);
   }
