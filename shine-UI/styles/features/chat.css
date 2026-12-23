@@ -285,7 +285,7 @@
   /* Прокрутка обрезает всё за своим краем: поля экрана — внутри неё, чтобы свечение и тень пузырей не срезало. */
   width: calc(100% + 2 * var(--page-gutter));
   margin-inline: calc(-1 * var(--page-gutter));
-  padding-inline: calc(var(--page-gutter) * 2 / 3);
+  padding-inline: 11px;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
@@ -342,9 +342,8 @@
   gap: 0;
 }
 .dm-messages-log > * + * { margin-top: 8px; }
-.dm-messages-log > .bubble[data-spacing="joined"] { margin-top: 2px; }
-.dm-messages-log > .bubble[data-spacing="short"] { margin-top: 4px; }
-.dm-messages-log > .bubble[data-spacing="medium"] { margin-top: 6px; }
+.dm-messages-log > .bubble[data-spacing="joined"] { margin-top: 3px; }
+.dm-messages-log > .bubble[data-spacing="medium"] { margin-top: 5px; }
 
 /* Шрифт справки о шифровании. Файлы свои: приложение не обращается к сторонним серверам, когда открыт личный чат. */
 @font-face {

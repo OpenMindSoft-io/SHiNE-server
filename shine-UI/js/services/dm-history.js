@@ -42,8 +42,7 @@ export function dmBubbleSpacing(previous, current) {
   if (!previous || !current || previous.from !== current.from) return 'normal';
   const elapsed = current.timeMs - previous.timeMs;
   if (!(elapsed >= 0) || elapsed >= 86400000) return 'normal';
-  if (elapsed < 15 * 60000) return 'joined';
-  return elapsed < 3600000 ? 'short' : 'medium';
+  return elapsed < 30 * 60000 ? 'joined' : 'medium';
 }
 
 export function resolveMessageTimeMs(msg) {
